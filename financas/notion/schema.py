@@ -20,6 +20,7 @@ class ColunasTransacoes:
     GASTO_FIXO = "Gasto Fixo"
     PESSOA = "Pessoa"
     COMPRA_PARCELADA = "Compra Parcelada"
+    MES_ATUAL = "Mês Atual?"
 
 
 class ColunasParcelas:
@@ -45,6 +46,7 @@ class ColunasMeses:
     PATRIMONIO_ANTERIOR = "Patrimônio Mês Anterior"
     APORTES_MES = "Aportes no Mês"
     RENDIMENTO_MES = "Rendimento do Mês"
+    MES_VIGENTE = "Mês Vigente?"
 
 
 class ColunasGastosFixos:

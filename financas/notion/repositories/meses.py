@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 import logging
+from typing import Any
 
-from financas.domain.billing import formatar_mes_competencia
+from financas.domain.billing import competencia_ciclo_atual, formatar_mes_competencia
 from financas.domain.models import CartaoConfig, normalizar_texto_chave
-from financas.notion.builders import NotionParser, NotionPropertyBuilder as Prop
+from financas.notion.builders import (
+    NotionParser,
+    NotionPropertyBuilder as Prop,
+    NotionSchemaBuilder as Schema,
+)
 from financas.notion.client import NotionClient
 from financas.notion.repositories.base import BaseNotionRepository
 from financas.notion.schema import ColunasMeses, ColunasTransacoes
@@ -162,3 +168,50 @@ class MesesRepository(BaseNotionRepository):
         if novas:
             self._client.update_database(self._database_id, {"properties": novas})
         return criadas
+
+    def sincronizar_mes_vigente(
+        self,
+        data_referencia: date | None = None,
+        dry_run: bool = False,
+    ) -> dict[str, Any]:
+        """Marca `Mês Vigente? = True` apenas no mês do ciclo atual e desmarca os demais."""
+        hoje = data_referencia or date.today()
+        ano, mes = competencia_ciclo_atual(hoje)
+        mes_alvo = formatar_mes_competencia(ano, mes)
+
+        db_schema = self._client.get_database(self._database_id)
+        props = db_schema.get("properties", {})
+        if ColunasMeses.MES_VIGENTE not in props and not dry_run:
+            self._client.update_database(
+                self._database_id,
+                {"properties": {ColunasMeses.MES_VIGENTE: Schema.checkbox()}},
+            )
+
+        if not dry_run:
+            self.garantir_mes(ano, mes)
+
+        paginas = self._client.query_database(self._database_id)
+        marcados: list[str] = []
+        desmarcados: list[str] = []
+
+        for pagina in paginas:
+            titulo = NotionParser.page_title(pagina)
+            atual = NotionParser.prop_checkbox(pagina, ColunasMeses.MES_VIGENTE)
+            esperado = titulo == mes_alvo
+            if atual == esperado:
+                continue
+            if not dry_run:
+                self._client.update_page(
+                    page_id=pagina["id"],
+                    properties={ColunasMeses.MES_VIGENTE: Prop.checkbox(esperado)},
+                )
+            if esperado:
+                marcados.append(titulo)
+            else:
+                desmarcados.append(titulo)
+
+        return {
+            "mes_vigente": mes_alvo,
+            "marcados": marcados,
+            "desmarcados": desmarcados,
+        }

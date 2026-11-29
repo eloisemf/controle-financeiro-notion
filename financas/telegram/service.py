@@ -760,6 +760,17 @@ class TelegramBotService:
         else:
             self._telegram.enviar_mensagem(texto)
 
+    def sincronizar_mes_vigente(
+        self,
+        data_referencia: date | None = None,
+        dry_run: bool = False,
+    ) -> dict[str, Any]:
+        """Sincroniza o checkbox `Mês Vigente?` na base Meses para o ciclo atual."""
+        return self._repos.meses.sincronizar_mes_vigente(
+            data_referencia=data_referencia,
+            dry_run=dry_run,
+        )
+
     def verificar_e_notificar_gastos_previstos(
         self,
         data_referencia: date | None = None,

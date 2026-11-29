@@ -584,6 +584,54 @@ class TestServicesAndDryRun(unittest.TestCase):
             )
         )
 
+    def test_sincronizar_mes_vigente_marca_ativo_e_desmarca_anterior(self) -> None:
+        from financas.notion.repositories.meses import MesesRepository
+
+        mock_client = MagicMock()
+        mock_client.get_database.return_value = {
+            "properties": {"Name": {"type": "title"}, "Mês Vigente?": {"type": "checkbox"}}
+        }
+        paginas = [
+            {
+                "id": "mes-out",
+                "properties": {
+                    "Name": {"type": "title", "title": [{"plain_text": "2026-Outubro"}]},
+                    "Mês Vigente?": {"type": "checkbox", "checkbox": True},
+                },
+            },
+            {
+                "id": "mes-nov",
+                "properties": {
+                    "Name": {"type": "title", "title": [{"plain_text": "2026-Novembro"}]},
+                    "Mês Vigente?": {"type": "checkbox", "checkbox": False},
+                },
+            },
+            {
+                "id": "mes-dez",
+                "properties": {
+                    "Name": {"type": "title", "title": [{"plain_text": "2026-Dezembro"}]},
+                    "Mês Vigente?": {"type": "checkbox", "checkbox": False},
+                },
+            },
+        ]
+        mock_client.query_database.return_value = paginas
+
+        repo = MesesRepository(mock_client, "db-meses")
+        res1 = repo.sincronizar_mes_vigente(data_referencia=date(2026, 11, 25))
+        self.assertEqual(res1["mes_vigente"], "2026-Novembro")
+        self.assertEqual(res1["marcados"], ["2026-Novembro"])
+        self.assertEqual(res1["desmarcados"], ["2026-Outubro"])
+        self.assertEqual(mock_client.update_page.call_count, 2)
+
+        mock_client.update_page.reset_mock()
+        paginas[0]["properties"]["Mês Vigente?"]["checkbox"] = False
+        paginas[1]["properties"]["Mês Vigente?"]["checkbox"] = True
+        res2 = repo.sincronizar_mes_vigente(data_referencia=date(2026, 11, 26))
+        self.assertEqual(res2["mes_vigente"], "2026-Dezembro")
+        self.assertEqual(res2["marcados"], ["2026-Dezembro"])
+        self.assertEqual(res2["desmarcados"], ["2026-Novembro"])
+        self.assertEqual(mock_client.update_page.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

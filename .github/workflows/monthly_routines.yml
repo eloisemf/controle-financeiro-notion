@@ -4,6 +4,8 @@ on:
   schedule:
     # Todo dia 24 do mês às 23:00 UTC (20:00 Horário de Brasília)
     - cron: '0 23 24 * *'
+    # Todo dia 26 do mês às 03:05 UTC (00:05 Horário de Brasília) -> vira Mês Vigente? no Notion
+    - cron: '5 3 26 * *'
   workflow_dispatch:
     inputs:
       acao:
@@ -14,6 +16,7 @@ on:
         options:
           - lancar_fixos
           - fechar_mes
+          - virar_mes
           - ambos
 
 concurrency:
@@ -62,14 +65,19 @@ jobs:
           fi
 
       - name: Lançar Gastos Fixos do Mês
-        if: ${{ github.event_name == 'schedule' || inputs.acao == 'lancar_fixos' || inputs.acao == 'ambos' }}
+        if: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 23 24 * *') || inputs.acao == 'lancar_fixos' || inputs.acao == 'ambos' }}
         run: |
           python lancar_fixos.py --notificar
 
       - name: Fechar Mês de Investimentos (Snapshot Patrimonial)
-        if: ${{ github.event_name == 'schedule' || inputs.acao == 'fechar_mes' || inputs.acao == 'ambos' }}
+        if: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 23 24 * *') || inputs.acao == 'fechar_mes' || inputs.acao == 'ambos' }}
         run: |
           python atualizar_investimentos.py --fechar-mes
+
+      - name: Virar Mês Vigente no Notion
+        if: ${{ (github.event_name == 'schedule' && github.event.schedule == '5 3 26 * *') || inputs.acao == 'virar_mes' || inputs.acao == 'ambos' }}
+        run: |
+          python telegram_bot.py --virar-mes
 
       - name: Notificar Falha no Telegram
         if: failure()

@@ -413,6 +413,11 @@ def construir_parser_telegram(
         help="Envia lembrete perguntando se as faturas de cartão de crédito já foram pagas.",
     )
     parser.add_argument(
+        "--virar-mes",
+        action="store_true",
+        help="Atualiza o checkbox 'Mês Vigente?' na tabela Meses do Notion para o ciclo atual.",
+    )
+    parser.add_argument(
         "-n",
         "--dry-run",
         action="store_true",
@@ -450,11 +455,20 @@ def executar_telegram(args: argparse.Namespace) -> None:
                 qtd_cartoes = bot_service.notificar_lembrete_cartoes(dry_run=args.dry_run)
                 print(f"✅ Lembrete de cartões enviado ({qtd_cartoes} fatura(s) listada(s)).")
 
+            if getattr(args, "virar_mes", False):
+                logger.info("Sincronizando Mês Vigente no Notion...")
+                res_mes = bot_service.sincronizar_mes_vigente(dry_run=args.dry_run)
+                print(
+                    f"✅ Mês Vigente sincronizado: {res_mes['mes_vigente']} "
+                    f"(marcados={res_mes['marcados']}, desmarcados={res_mes['desmarcados']})."
+                )
+
             nenhuma_rotina_extra = (
                 not getattr(args, "semanal", False)
                 and not getattr(args, "checar_previstos", False)
                 and not getattr(args, "lembrete_salario", False)
                 and not getattr(args, "lembrete_cartoes", False)
+                and not getattr(args, "virar_mes", False)
             )
             if getattr(args, "sync", False) or nenhuma_rotina_extra:
                 logger.info("Verificando mensagens pendentes no Telegram...")
