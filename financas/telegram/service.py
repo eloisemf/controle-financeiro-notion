@@ -108,6 +108,15 @@ class TelegramBotService:
         processadas = 0
         maior_update_id = 0
         callbacks_vistos: set[str] = set()
+        comandos_vistos: set[str] = set()
+        comandos_mutacao_unica = {
+            "/salario",
+            "/receita",
+            "/entrada",
+            "/pagar_fatura",
+            "/pagarfatura",
+            "/pagar",
+        }
 
         for up in updates:
             up_id = up.get("update_id", 0)
@@ -145,6 +154,13 @@ class TelegramBotService:
 
             # 1. Comandos
             if texto.startswith("/"):
+                cmd_token = texto.split()[0].lower()
+                if cmd_token in comandos_mutacao_unica:
+                    chave_cmd = " ".join(texto.lower().split())
+                    if chave_cmd in comandos_vistos:
+                        logger.info("Comando duplicado ignorado no mesmo lote: %s", chave_cmd)
+                        continue
+                    comandos_vistos.add(chave_cmd)
                 self._tratar_comando(texto, chat_id, dry_run=dry_run)
                 processadas += 1
                 continue
@@ -416,7 +432,11 @@ class TelegramBotService:
             "━━━━━━━━━━━━━━━━━━━━━━\n"
             "O saldo livre e as fórmulas do Notion já foram atualizados!"
         )
-        self._telegram.enviar_mensagem(msg, chat_id=chat_id)
+        self._telegram.enviar_mensagem(
+            msg,
+            chat_id=chat_id,
+            reply_markup={"remove_keyboard": True},
+        )
 
     def _tratar_reembolso(self, comando: str, chat_id: str, dry_run: bool = False) -> None:
         """Processa o comando `/reembolso Nome ; Valor [; Conta]` e registra `TipoTransacao.REEMBOLSO`."""
@@ -757,11 +777,17 @@ class TelegramBotService:
             logger.warning("TELEGRAM_CHAT_ID não configurado. Não é possível enviar lembrete.")
             return 0
 
-        for item in previstos:
+        botoes_teclado = [[{"text": f"/confirmar {it['descricao']}"}] for it in previstos]
+        teclado = {
+            "keyboard": botoes_teclado,
+            "resize_keyboard": True,
+            "one_time_keyboard": len(previstos) == 1,
+        }
+
+        for idx, item in enumerate(previstos):
             desc = item["descricao"]
             val_fmt = formatar_brl(item["valor"])
             conta = item["conta"]
-            page_id = item["page_id"]
 
             msg = (
                 "🔔 *Lembrete de Gasto Fixo Previsto Hoje:*\n"
@@ -772,15 +798,13 @@ class TelegramBotService:
                 f"• *Data Prevista:* {hoje.strftime('%d/%m/%Y')}\n"
                 "━━━━━━━━━━━━━━━━━━━━━━\n"
                 "👉 Esse valor caiu certinho na conta/cartão?\n\n"
-                f"💡 Clique no botão abaixo para confirmar ou responda `/confirmar {desc}`."
+                f"💡 Toque no botão rápido abaixo para confirmar (ou envie `/confirmar {desc}`)."
             )
-            botoes = {
-                "inline_keyboard": [
-                    [{"text": f"✅ Confirmar {desc}", "callback_data": f"confirmar:{page_id}"}]
-                ]
-            }
             if not dry_run:
-                self._telegram.enviar_mensagem(msg, chat_id=chat_id, reply_markup=botoes)
+                if idx == len(previstos) - 1:
+                    self._telegram.enviar_mensagem(msg, chat_id=chat_id, reply_markup=teclado)
+                else:
+                    self._telegram.enviar_mensagem(msg, chat_id=chat_id)
 
         logger.info("Notificados %d gastos previstos para o chat %s.", len(previstos), chat_id)
         return len(previstos)
@@ -814,7 +838,7 @@ class TelegramBotService:
 
         conta = "Santander Conta"
         if len(partes) > 1:
-            conta_resolvida = self._parser._resolver_conta(partes[1])
+            conta_resolvida = self._parser.resolver_conta(partes[1])
             if conta_resolvida:
                 conta = conta_resolvida
 
@@ -895,7 +919,7 @@ class TelegramBotService:
             )
             return
 
-        cartao = self._parser._resolver_conta(partes[0])
+        cartao = self._parser.resolver_conta(partes[0])
         if not cartao:
             self._telegram.enviar_mensagem(
                 f"⚠️ Cartão '{partes[0]}' não reconhecido. Use `santander`, `bradesco` ou `inter`.",
@@ -915,14 +939,22 @@ class TelegramBotService:
             return
 
         conta_origem = "Santander Conta"
-        if len(partes) > 2:
-            conta_resolvida = self._parser._resolver_conta(partes[2])
+        mes_comp: str | None = None
+        for parte in partes[2:]:
+            try:
+                parse_mes_competencia(parte)
+                mes_comp = parte
+                continue
+            except ValueError:
+                pass
+            conta_resolvida = self._parser.resolver_conta(parte)
             if conta_resolvida:
                 conta_origem = conta_resolvida
 
-        hoje = date.today()
-        ano_ciclo, mes_ciclo = competencia_ciclo_atual(hoje)
-        mes_comp = formatar_mes_competencia(ano_ciclo, mes_ciclo)
+        if mes_comp is None:
+            hoje = date.today()
+            ano_ciclo, mes_ciclo = competencia_ciclo_atual(hoje)
+            mes_comp = formatar_mes_competencia(ano_ciclo, mes_ciclo)
 
         self._registrar_pagamento_fatura(
             cartao=cartao,
@@ -1005,23 +1037,18 @@ class TelegramBotService:
                 "💰 *Bom dia! Hoje é dia 25 — seu salário já caiu na conta?*\n"
                 "━━━━━━━━━━━━━━━━━━━━━━\n"
                 f"• *Valor habitual:* *{val_fmt}*\n\n"
-                "👉 Clique no botão abaixo para confirmar o valor habitual, ou responda com:\n"
+                f"👉 Toque no botão abaixo para enviar `/salario {val_cmd}`, ou digite outro valor:\n"
                 f"`/salario {val_cmd}` *(altere o valor se caiu diferente este mês)*\n"
                 "━━━━━━━━━━━━━━━━━━━━━━\n"
                 f"ℹ️ A entrada será registrada na competência *{mes_comp}* (Santander Conta por padrão)."
             )
-            botoes = {
-                "inline_keyboard": [
-                    [
-                        {
-                            "text": f"✅ Sim, caiu {val_fmt}",
-                            "callback_data": f"sal:{decimal_para_centavos(sal_padrao)}:{mes_comp}",
-                        }
-                    ]
-                ]
+            teclado = {
+                "keyboard": [[{"text": f"/salario {val_cmd}"}]],
+                "resize_keyboard": True,
+                "one_time_keyboard": True,
             }
             if not dry_run:
-                self._telegram.enviar_mensagem(msg, chat_id=chat_id, reply_markup=botoes)
+                self._telegram.enviar_mensagem(msg, chat_id=chat_id, reply_markup=teclado)
         else:
             msg = (
                 "💰 *Bom dia! Hoje é dia 25 — seu salário já caiu na conta?*\n"
@@ -1080,28 +1107,28 @@ class TelegramBotService:
             f"• *{cartao}:* *{formatar_brl(valor)}*" for cartao, valor in faturas_ativas
         )
         botoes_rows = [
-            [
-                {
-                    "text": f"✅ Paguei {cartao} ({formatar_brl(valor)})",
-                    "callback_data": f"pf:{cartao}:{decimal_para_centavos(valor)}:{mes_comp}",
-                }
-            ]
+            [{"text": f"/pagar_fatura {cartao} ; {f'{valor:.2f}'.replace('.', ',')} ; {mes_comp}"}]
             for cartao, valor in faturas_ativas
         ]
+        teclado = {
+            "keyboard": botoes_rows,
+            "resize_keyboard": True,
+            "one_time_keyboard": len(faturas_ativas) == 1,
+        }
 
         msg = (
             f"💳 *Boa noite! Dia 25 — você já pagou os cartões de crédito ({mes_comp})?*\n"
             "━━━━━━━━━━━━━━━━━━━━━━\n"
             f"{linhas_faturas}\n"
             "━━━━━━━━━━━━━━━━━━━━━━\n"
-            "👉 Clique nos botões abaixo para registrar o pagamento (saindo da `Santander Conta`) "
-            "ou use `/pagar_fatura cartao ; valor` se pagou outro valor."
+            "👉 Toque nos botões rápidos abaixo para registrar o pagamento (saindo da `Santander Conta`) "
+            "ou envie `/pagar_fatura cartao ; valor` se pagou outro valor."
         )
         if not dry_run:
             self._telegram.enviar_mensagem(
                 msg,
                 chat_id=chat_id,
-                reply_markup={"inline_keyboard": botoes_rows},
+                reply_markup=teclado,
             )
         logger.info("Lembrete de pagamento de cartões enviado (%d faturas) para o chat %s.", len(faturas_ativas), chat_id)
         return len(faturas_ativas)

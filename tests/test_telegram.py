@@ -185,7 +185,10 @@ class TestTelegramBotServicePrevistos(unittest.TestCase):
         chamada = self.mock_telegram.enviar_mensagem.call_args
         self.assertIn("Aluguel", chamada[0][0])
         self.assertIn("R$ 1.200,00", chamada[0][0])
-        self.assertIn("reply_markup", chamada[1])
+        teclado = chamada[1]["reply_markup"]
+        self.assertEqual(teclado["keyboard"], [[{"text": "/confirmar Aluguel"}]])
+        self.assertTrue(teclado["resize_keyboard"])
+        self.assertTrue(teclado["one_time_keyboard"])
 
     def test_tratar_callback_confirmar_muda_status_para_realizado(self) -> None:
         self.service._tratar_callback(
@@ -604,8 +607,9 @@ class TestTelegramBotServicePrevistos(unittest.TestCase):
         chamada = self.mock_telegram.enviar_mensagem.call_args
         self.assertIn("R$ 3.500,00", chamada[0][0])
         self.assertIn("/salario 3500,00", chamada[0][0])
-        botao = chamada[1]["reply_markup"]["inline_keyboard"][0][0]
-        self.assertEqual(botao["callback_data"], "sal:350000:2026-Dezembro")
+        teclado = chamada[1]["reply_markup"]
+        self.assertEqual(teclado["keyboard"], [[{"text": "/salario 3500,00"}]])
+        self.assertTrue(teclado["one_time_keyboard"])
 
         self.mock_repos.transacoes.criar_lancamento.return_value = "page-sal-cb"
         self.service._tratar_callback("cb-sal", "sal:350000:2026-Dezembro", chat_id="123456", dry_run=False)
@@ -625,10 +629,10 @@ class TestTelegramBotServicePrevistos(unittest.TestCase):
         self.mock_repos.meses.obter_resumo_mes.assert_called_once_with("2026-Novembro")
         chamada = self.mock_telegram.enviar_mensagem.call_args
         self.assertIn("já pagou os cartões de crédito (2026-Novembro)", chamada[0][0])
-        botoes = chamada[1]["reply_markup"]["inline_keyboard"]
+        botoes = chamada[1]["reply_markup"]["keyboard"]
         self.assertEqual(len(botoes), 2)
-        self.assertEqual(botoes[0][0]["callback_data"], "pf:Santander Credito:120050:2026-Novembro")
-        self.assertEqual(botoes[1][0]["callback_data"], "pf:Bradesco Credito:35000:2026-Novembro")
+        self.assertEqual(botoes[0][0]["text"], "/pagar_fatura Santander Credito ; 1200,50 ; 2026-Novembro")
+        self.assertEqual(botoes[1][0]["text"], "/pagar_fatura Bradesco Credito ; 350,00 ; 2026-Novembro")
 
     def test_comando_salario_registra_entrada_no_notion(self) -> None:
         self.mock_repos.transacoes.criar_lancamento.return_value = "page-sal-1"
@@ -680,6 +684,34 @@ class TestTelegramBotServicePrevistos(unittest.TestCase):
         qtd = self.service.processar_mensagens_pendentes(dry_run=False)
         self.assertEqual(qtd, 1)
         self.mock_repos.transacoes.criar_lancamento.assert_called_once()
+
+    def test_comando_pagar_fatura_com_competencia_explicita_e_dedup_lote(self) -> None:
+        self.mock_repos.transacoes.criar_lancamento.return_value = "page-pf-2"
+        self.mock_telegram.obter_atualizacoes.return_value = [
+            {
+                "update_id": 20,
+                "message": {
+                    "chat": {"id": "123456"},
+                    "text": "/pagar_fatura Santander Credito ; 1200,50 ; 2026-Novembro",
+                },
+            },
+            {
+                "update_id": 21,
+                "message": {
+                    "chat": {"id": "123456"},
+                    "text": "  /pagar_fatura  santander credito ; 1200,50 ; 2026-novembro ",
+                },
+            },
+        ]
+        qtd = self.service.processar_mensagens_pendentes(dry_run=False)
+        self.assertEqual(qtd, 1)
+        self.mock_repos.transacoes.criar_lancamento.assert_called_once()
+        lanc = self.mock_repos.transacoes.criar_lancamento.call_args[0][0]
+        self.assertEqual(lanc.tipo, TipoTransacao.PAGAR_FATURA)
+        self.assertEqual(lanc.valor, Decimal("1200.50"))
+        self.assertEqual(lanc.conta_ou_cartao, "Santander Conta")
+        self.assertEqual(lanc.conta_destino, "Santander Credito")
+        self.assertEqual(lanc.mes_competencia, "2026-Novembro")
 
 
 if __name__ == "__main__":
