@@ -124,7 +124,17 @@ class TelegramClient:
         if reply_markup:
             payload["reply_markup"] = reply_markup
 
-        return self._request("POST", "sendMessage", json=payload).get("result", {})
+        try:
+            return self._request("POST", "sendMessage", json=payload).get("result", {})
+        except TelegramError as exc:
+            if parse_mode and "can't parse entities" in str(exc).lower():
+                logger.warning(
+                    "Falha ao formatar entidades (%s) no Telegram; reenviando em texto puro.",
+                    parse_mode,
+                )
+                payload.pop("parse_mode", None)
+                return self._request("POST", "sendMessage", json=payload).get("result", {})
+            raise
 
     def responder_callback_query(
         self,

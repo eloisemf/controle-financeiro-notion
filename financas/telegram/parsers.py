@@ -596,7 +596,12 @@ class MensagemGastoParser:
         data_referencia: date | None = None,
     ) -> AporteManualExtraido | None:
         """Interpreta `/investir Ativo ; Valor [; Conta] [; dd/mm] [; N cotas]`."""
-        limpo = re.sub(r"^/(?:investir|aporte)\b", "", texto.strip(), flags=re.IGNORECASE).strip()
+        limpo = re.sub(
+            r"^/(?:investir|investimentos?|aporte)\b",
+            "",
+            texto.strip(),
+            flags=re.IGNORECASE,
+        ).strip()
         if not limpo:
             return None
 

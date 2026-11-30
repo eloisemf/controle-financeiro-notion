@@ -713,6 +713,57 @@ class TestTelegramBotServicePrevistos(unittest.TestCase):
         self.assertEqual(lanc.conta_destino, "Santander Credito")
         self.assertEqual(lanc.mes_competencia, "2026-Novembro")
 
+    def test_enviar_mensagem_fallback_texto_puro_em_erro_markdown(self) -> None:
+        from unittest.mock import patch
+
+        from financas.telegram.client import TelegramClient, TelegramError
+
+        cliente = TelegramClient(token="fake-token", chat_id="123456", max_retries=1, backoff_s=0.0)
+        chamadas: list[dict] = []
+
+        def fake_request(method: str, endpoint: str, **kwargs):
+            payload = dict(kwargs.get("json", {}))
+            chamadas.append(payload)
+            if len(chamadas) == 1:
+                raise TelegramError("Erro na API do Telegram (sendMessage): Bad Request: can't parse entities")
+            return {"ok": True, "result": {"message_id": 99}}
+
+        with patch.object(cliente, "_request", side_effect=fake_request):
+            res = cliente.enviar_mensagem("texto com /pagar_fatura")
+
+        self.assertEqual(res["message_id"], 99)
+        self.assertEqual(len(chamadas), 2)
+        self.assertEqual(chamadas[0].get("parse_mode"), "Markdown")
+        self.assertNotIn("parse_mode", chamadas[1])
+
+    def test_comando_investimento_e_investimentos_com_args_deduplicados_no_lote(self) -> None:
+        self.service._invest_service.resolver_ativo = MagicMock(
+            return_value=MagicMock(id="ativo-1", nome="ATIVO_X")
+        )
+        self.service._invest_service.registrar_aporte = MagicMock()
+        self.mock_repos.transacoes.criar_lancamento.return_value = "page-inv-1"
+        self.mock_telegram.obter_atualizacoes.return_value = [
+            {
+                "update_id": 30,
+                "message": {"chat": {"id": "123456"}, "text": "/investimento ATIVO_X ; 250,00"},
+            },
+            {
+                "update_id": 31,
+                "message": {"chat": {"id": "123456"}, "text": "/investimentos ATIVO_X ; 250,00"},
+            },
+        ]
+
+        qtd = self.service.processar_mensagens_pendentes(dry_run=False)
+        self.assertEqual(qtd, 1)
+        self.mock_repos.transacoes.criar_lancamento.assert_called_once()
+        self.service._invest_service.registrar_aporte.assert_called_once()
+
+    def test_comando_ajuda_sem_underscore_solto(self) -> None:
+        self.service._tratar_comando("/ajuda", chat_id="123456", dry_run=False)
+        self.mock_telegram.enviar_mensagem.assert_called_once()
+        texto_ajuda = self.mock_telegram.enviar_mensagem.call_args[0][0]
+        self.assertIn("`/pagar_fatura", texto_ajuda)
+
 
 if __name__ == "__main__":
     unittest.main()

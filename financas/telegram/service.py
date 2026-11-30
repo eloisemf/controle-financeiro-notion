@@ -108,14 +108,17 @@ class TelegramBotService:
         processadas = 0
         maior_update_id = 0
         callbacks_vistos: set[str] = set()
-        comandos_vistos: set[str] = set()
-        comandos_mutacao_unica = {
-            "/salario",
-            "/receita",
-            "/entrada",
-            "/pagar_fatura",
-            "/pagarfatura",
-            "/pagar",
+        comandos_vistos: set[tuple[str, str]] = set()
+        grupos_mutacao_unica = {
+            "/salario": "salario",
+            "/receita": "salario",
+            "/entrada": "salario",
+            "/pagar_fatura": "pagar_fatura",
+            "/pagarfatura": "pagar_fatura",
+            "/pagar": "pagar_fatura",
+            "/investir": "investir",
+            "/investimento": "investir",
+            "/aporte": "investir",
         }
 
         for up in updates:
@@ -123,58 +126,71 @@ class TelegramBotService:
             if up_id > maior_update_id:
                 maior_update_id = up_id
 
-            # Tratamento de cliques em botões inline (callback_query)
-            cb = up.get("callback_query")
-            if cb:
-                cb_id = str(cb.get("id", ""))
-                cb_data = str(cb.get("data", ""))
-                cb_from = str(cb.get("from", {}).get("id", ""))
-                if not self.config.telegram_chat_id or cb_from == str(self.config.telegram_chat_id):
-                    if cb_data and cb_data in callbacks_vistos:
-                        logger.info("Callback duplicado ignorado no mesmo lote: %s", cb_data)
-                        self._telegram.responder_callback_query(cb_id)
-                        continue
-                    if cb_data:
-                        callbacks_vistos.add(cb_data)
-                    self._tratar_callback(cb_id, cb_data, chat_id=cb_from or str(self.config.telegram_chat_id), dry_run=dry_run)
+            try:
+                # Tratamento de cliques em botões inline (callback_query)
+                cb = up.get("callback_query")
+                if cb:
+                    cb_id = str(cb.get("id", ""))
+                    cb_data = str(cb.get("data", ""))
+                    cb_from = str(cb.get("from", {}).get("id", ""))
+                    if not self.config.telegram_chat_id or cb_from == str(self.config.telegram_chat_id):
+                        if cb_data and cb_data in callbacks_vistos:
+                            logger.info("Callback duplicado ignorado no mesmo lote: %s", cb_data)
+                            self._telegram.responder_callback_query(cb_id)
+                            continue
+                        if cb_data:
+                            callbacks_vistos.add(cb_data)
+                        self._tratar_callback(cb_id, cb_data, chat_id=cb_from or str(self.config.telegram_chat_id), dry_run=dry_run)
+                        processadas += 1
+                    continue
+
+                msg = up.get("message", {})
+                if not msg:
+                    continue
+
+                chat_id = str(msg.get("chat", {}).get("id", ""))
+                # Segurança: só atende ao chat_id configurado do dono!
+                if self.config.telegram_chat_id and chat_id != str(self.config.telegram_chat_id):
+                    logger.warning("Mensagem ignorada de chat não autorizado: %s", chat_id)
+                    continue
+
+                texto = msg.get("text", "").strip()
+
+                # 1. Comandos
+                if texto.startswith("/"):
+                    partes_cmd = texto.split(maxsplit=1)
+                    cmd_token = partes_cmd[0].lower()
+                    grupo_mut = grupos_mutacao_unica.get(cmd_token)
+                    if grupo_mut is None and cmd_token == "/investimentos" and len(partes_cmd) > 1:
+                        grupo_mut = "investir"
+                    if grupo_mut is not None:
+                        corpo_norm = " ".join(partes_cmd[1].lower().split()) if len(partes_cmd) > 1 else ""
+                        chave_cmd = (grupo_mut, corpo_norm)
+                        if chave_cmd in comandos_vistos:
+                            logger.info("Comando duplicado ignorado no mesmo lote: %s", chave_cmd)
+                            continue
+                        comandos_vistos.add(chave_cmd)
+                    self._tratar_comando(texto, chat_id, dry_run=dry_run)
                     processadas += 1
-                continue
+                    continue
 
-            msg = up.get("message", {})
-            if not msg:
-                continue
+                # 2. Documentos ou Fotos (Faturas / Extratos / Prints)
+                if "photo" in msg or "document" in msg:
+                    self._tratar_anexo(msg, chat_id, dry_run=dry_run)
+                    processadas += 1
+                    continue
 
-            chat_id = str(msg.get("chat", {}).get("id", ""))
-            # Segurança: só atende ao chat_id configurado do dono!
-            if self.config.telegram_chat_id and chat_id != str(self.config.telegram_chat_id):
-                logger.warning("Mensagem ignorada de chat não autorizado: %s", chat_id)
-                continue
-
-            texto = msg.get("text", "").strip()
-
-            # 1. Comandos
-            if texto.startswith("/"):
-                cmd_token = texto.split()[0].lower()
-                if cmd_token in comandos_mutacao_unica:
-                    chave_cmd = " ".join(texto.lower().split())
-                    if chave_cmd in comandos_vistos:
-                        logger.info("Comando duplicado ignorado no mesmo lote: %s", chave_cmd)
-                        continue
-                    comandos_vistos.add(chave_cmd)
-                self._tratar_comando(texto, chat_id, dry_run=dry_run)
-                processadas += 1
-                continue
-
-            # 2. Documentos ou Fotos (Faturas / Extratos / Prints)
-            if "photo" in msg or "document" in msg:
-                self._tratar_anexo(msg, chat_id, dry_run=dry_run)
-                processadas += 1
-                continue
-
-            # 3. Gasto Manual em Texto
-            if texto:
-                self._tratar_gasto_texto(texto, chat_id, dry_run=dry_run)
-                processadas += 1
+                # 3. Gasto Manual em Texto
+                if texto:
+                    self._tratar_gasto_texto(texto, chat_id, dry_run=dry_run)
+                    processadas += 1
+            except Exception as exc:
+                logger.error(
+                    "Erro ao processar update_id=%s do Telegram: %s",
+                    up_id,
+                    exc,
+                    exc_info=True,
+                )
 
         # Confirma as mensagens processadas avançando o offset
         if maior_update_id > 0 and not dry_run:
@@ -229,9 +245,9 @@ class TelegramBotService:
                 "• `/reembolso mae ; 200`\n\n"
                 "📸 Você também pode mandar *prints de faturas ou PDFs*!\n\n"
                 "📌 *Comandos disponíveis:*\n"
-                "/salario [valor] — Registra entrada do salário na conta\n"
-                "/pagar_fatura [cartao] ; [valor] — Registra pagamento da fatura\n"
-                "/investir [ativo] ; [valor] — Registra aporte saindo da conta\n"
+                "`/salario [valor]` — Registra entrada do salário na conta\n"
+                "`/pagar_fatura [cartao] ; [valor]` — Registra pagamento da fatura\n"
+                "`/investir [ativo] ; [valor]` — Registra aporte saindo da conta\n"
                 "/reembolso [nome] ; [valor] — Registra Pix recebido de terceiro\n"
                 "/categorias — Lista todas as categorias e contas aceitas\n"
                 "/modelo — Envia o molde pronto para copiar e colar\n"
@@ -288,7 +304,10 @@ class TelegramBotService:
         elif cmd in ("/reembolso", "/recebi", "/pagou", "/pessoas"):
             self._tratar_reembolso(comando, chat_id, dry_run=dry_run)
 
-        elif cmd in ("/investir", "/aporte"):
+        elif cmd in ("/investir", "/investimento", "/aporte"):
+            self._tratar_aporte(comando, chat_id, dry_run=dry_run)
+
+        elif cmd == "/investimentos" and len(partes_cmd) >= 2:
             self._tratar_aporte(comando, chat_id, dry_run=dry_run)
 
         elif cmd in ("/confirmar", "/confirmado", "/pago"):
