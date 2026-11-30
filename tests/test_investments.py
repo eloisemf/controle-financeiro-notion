@@ -65,6 +65,34 @@ class TestMarketDataService(unittest.TestCase):
         self.assertEqual(MarketDataService.normalizar_ticker_b3("FLRY3F"), "FLRY3")
         self.assertEqual(MarketDataService.normalizar_ticker_b3("FLRY3"), "FLRY3")
 
+    def test_carregar_mapa_tesouro_faz_retry_em_connection_reset(self) -> None:
+        import io
+        from unittest.mock import patch
+        import requests
+
+        csv_bytes = (
+            "Tipo Titulo;Data Vencimento;Data Base;PU Base Manha\n"
+            "Tesouro Selic;01/03/2031;28/11/2026;20101,76\n"
+        ).encode("latin1")
+        resp_ok = MagicMock(status_code=200, raw=io.BytesIO(csv_bytes))
+        resp_ok.__enter__.return_value = resp_ok
+        resp_ok.__exit__.return_value = False
+
+        svc = MarketDataService(max_retries=3, backoff_s=0.0)
+        try:
+            with patch.object(
+                svc._session,
+                "get",
+                side_effect=[requests.exceptions.ConnectionError("Connection reset by peer"), resp_ok],
+            ) as mock_get:
+                cotacao = svc.obter_pu_tesouro_direto("Tesouro Selic", "01/03/2031")
+                self.assertEqual(mock_get.call_count, 2)
+                self.assertIsNotNone(cotacao)
+                assert cotacao is not None
+                self.assertEqual(cotacao.preco_unitario, Decimal("20101.76"))
+        finally:
+            svc.close()
+
 
 class TestInvestimentosService(unittest.TestCase):
     """Testa o orquestrador InvestimentosService com mocks determinísticos."""

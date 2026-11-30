@@ -764,6 +764,56 @@ class TestTelegramBotServicePrevistos(unittest.TestCase):
         texto_ajuda = self.mock_telegram.enviar_mensagem.call_args[0][0]
         self.assertIn("`/pagar_fatura", texto_ajuda)
 
+    def test_escapar_markdown_fora_e_dentro_de_entidade(self) -> None:
+        from financas.telegram.client import escapar_markdown
+
+        bruto = "LOJA *A_1 [x]`"
+        self.assertEqual(escapar_markdown(bruto), r"LOJA \*A\_1 \[x]\`")
+        self.assertEqual(escapar_markdown(bruto, dentro_entidade=True), "LOJA ∗A 1 (x]'")
+
+    def test_resumo_semanal_e_parcelas_escapam_asterisco_em_nomes(self) -> None:
+        from financas.telegram.reports import TelegramReportBuilder
+
+        self.mock_repos.meses.obter_resumo_mes.return_value = {
+            "meus_gastos": Decimal("200.00"),
+            "saldo_livre": Decimal("1000.00"),
+            "meta_mensal": Decimal("2000.00"),
+            "fatura_santander": Decimal("200.00"),
+        }
+        self.mock_repos.transacoes.listar_analise_gastos_mes.return_value = []
+        self.mock_repos.transacoes.listar_previstos_periodo.return_value = [
+            {
+                "data": date(2026, 12, 1),
+                "nome": "LOJA *TESTE - Parc 04/04",
+                "valor": Decimal("50.00"),
+                "conta": "Santander Credito",
+            }
+        ]
+        self.mock_repos.parcelas.listar_parcelas_ativas.return_value = [
+            {
+                "gasto": "PAY *LOJA_A",
+                "parcela_atual": 1,
+                "total_parcelas": 3,
+                "valor_parcela": Decimal("100.00"),
+                "falta_pagar": Decimal("200.00"),
+                "fim": "fevereiro/27",
+                "cartao": "Santander Credito",
+                "de_quem": "Meu",
+            }
+        ]
+        self.mock_client.query_database.return_value = []
+
+        builder = TelegramReportBuilder(
+            self.mock_client,
+            self.mock_repos,
+            self.service._invest_service,
+        )
+        resumo = builder.gerar_resumo_semanal(data_ref=date(2026, 11, 29))
+        self.assertIn(r"LOJA \*TESTE - Parc 04/04", resumo)
+
+        parcelas = builder.gerar_relatorio_parcelas()
+        self.assertIn("*PAY ∗LOJA A*", parcelas)
+
 
 if __name__ == "__main__":
     unittest.main()

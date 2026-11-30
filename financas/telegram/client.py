@@ -17,6 +17,29 @@ class TelegramError(RuntimeError):
     """Exceção levantada em falhas da API do Telegram."""
 
 
+def escapar_markdown(texto: Any, *, dentro_entidade: bool = False) -> str:
+    """Sanitiza caracteres especiais do Markdown legado do Telegram (`_`, `*`, `` ` ``, `[`).
+
+    Fora de entidades (`dentro_entidade=False`), escapa com barra invertida (`\\_`, `\\*`, `` \\` ``, `\\[`).
+    Dentro de entidades como `*negrito*` (`dentro_entidade=True`), onde o Markdown legado do Telegram
+    não aceita escape com barra invertida, substitui por equivalentes seguros (`∗`, ` `, `'`, `(`).
+    """
+    bruto = "" if texto is None else str(texto)
+    if dentro_entidade:
+        return (
+            bruto.replace("*", "∗")
+            .replace("_", " ")
+            .replace("`", "'")
+            .replace("[", "(")
+        )
+    return (
+        bruto.replace("_", r"\_")
+        .replace("*", r"\*")
+        .replace("`", r"\`")
+        .replace("[", r"\[")
+    )
+
+
 class TelegramClient:
     """Cliente para envio de mensagens e leitura de atualizações do Telegram."""
 

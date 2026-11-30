@@ -240,13 +240,13 @@ def executar_fixos(args: argparse.Namespace) -> None:
             try:
                 from financas.telegram.client import TelegramClient
 
-                tel = TelegramClient(token=config.telegram_bot_token, chat_id=config.telegram_chat_id)
-                msg = (
-                    f"📌 *Gastos Fixos lançados com sucesso!*\n\n"
-                    f"Os gastos fixos recorrentes do mês *{args.mes_competencia}* "
-                    f"foram gerados como `Previsto` no seu Notion."
-                )
-                tel.enviar_mensagem(msg)
+                with TelegramClient(token=config.telegram_bot_token, chat_id=config.telegram_chat_id) as tel:
+                    msg = (
+                        f"📌 *Gastos Fixos lançados com sucesso!*\n\n"
+                        f"Os gastos fixos recorrentes do mês *{args.mes_competencia}* "
+                        f"foram gerados como `Previsto` no seu Notion."
+                    )
+                    tel.enviar_mensagem(msg)
                 logger.info("Notificação de gastos fixos enviada para o Telegram.")
             except Exception as exc:
                 logger.warning("Não foi possível enviar confirmação ao Telegram: %s", exc)

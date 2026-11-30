@@ -34,7 +34,7 @@ from financas.parsers.router import ExtratorDocumentosFinanceiros
 from financas.services.ingestion import FaturaIngestionService
 from financas.services.investments import InvestimentosService
 from financas.services.market_data import MarketDataService
-from financas.telegram.client import TelegramClient
+from financas.telegram.client import TelegramClient, escapar_markdown
 from financas.telegram.parsers import MensagemGastoParser
 from financas.telegram.reports import TelegramReportBuilder
 
@@ -432,7 +432,7 @@ class TelegramBotService:
         encontrado = self._repos.transacoes.buscar_previsto_por_nome(termo)
         if not encontrado:
             self._telegram.enviar_mensagem(
-                f"⚠️ Não encontrei nenhum gasto pendente com status `Previsto` contendo '*{termo}*'.",
+                f"⚠️ Não encontrei nenhum gasto pendente com status `Previsto` contendo '*{escapar_markdown(termo, dentro_entidade=True)}*'.",
                 chat_id=chat_id,
             )
             return
@@ -445,7 +445,7 @@ class TelegramBotService:
         msg = (
             "✅ *Gasto Confirmado com Sucesso!*\n"
             "━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"• *Item:* {desc}\n"
+            f"• *Item:* {escapar_markdown(desc)}\n"
             f"• *Valor:* *{val_fmt}*\n"
             "• *Novo Status:* *Realizado* 🟢\n"
             "━━━━━━━━━━━━━━━━━━━━━━\n"
@@ -512,18 +512,19 @@ class TelegramBotService:
             page_id = self._repos.transacoes.criar_lancamento(lancamento)
 
         val_fmt = formatar_brl(lancamento.valor)
+        nome_oficial_md = escapar_markdown(nome_oficial, dentro_entidade=True)
         msg_confirmacao = (
             "💜 *Reembolso Registrado no Notion!*\n"
             "━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"• *Descrição:* {lancamento.descricao}\n"
-            f"• *Pessoa:* *{nome_oficial}*\n"
+            f"• *Descrição:* {escapar_markdown(lancamento.descricao)}\n"
+            f"• *Pessoa:* *{nome_oficial_md}*\n"
             f"• *Valor Recebido:* *{val_fmt}*\n"
             f"• *Tipo Transação:* `Reembolso` 🟣\n"
-            f"• *Entrada em:* {lancamento.conta_ou_cartao}\n"
-            f"• *Categoria:* {lancamento.categoria}\n"
+            f"• *Entrada em:* {escapar_markdown(lancamento.conta_ou_cartao)}\n"
+            f"• *Categoria:* {escapar_markdown(lancamento.categoria)}\n"
             f"• *Mês Competência:* {lancamento.mes_competencia}\n"
             "━━━━━━━━━━━━━━━━━━━━━━\n"
-            "✅ O saldo devedor de *" + nome_oficial + "* já foi abatido!"
+            "✅ O saldo devedor de *" + nome_oficial_md + "* já foi abatido!"
         )
         botoes = {
             "inline_keyboard": [
@@ -585,10 +586,10 @@ class TelegramBotService:
         msg_confirmacao = (
             "📈 *Investimento Registrado no Notion!*\n"
             "━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"• *Ativo:* *{ativo.nome}*\n"
+            f"• *Ativo:* *{escapar_markdown(ativo.nome, dentro_entidade=True)}*\n"
             f"• *Valor Aportado:* *{val_fmt}*\n"
             f"• *Data:* {dt_fmt} ({lancamento.mes_competencia})\n"
-            f"• *Saída da Conta:* {lancamento.conta_ou_cartao} (`Movimentação Interna`)\n"
+            f"• *Saída da Conta:* {escapar_markdown(lancamento.conta_ou_cartao)} (`Movimentação Interna`)\n"
             "• *Atualizado:* `Transações` + `📦 Aportes` + `Meus Investimentos`\n"
             "━━━━━━━━━━━━━━━━━━━━━━"
         )
@@ -684,11 +685,11 @@ class TelegramBotService:
         msg_confirmacao = (
             "✅ *Despesa Registrada no Notion!*\n"
             "━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"• *Item (Nome Fantasia):* {nome_exibicao}\n"
+            f"• *Item (Nome Fantasia):* {escapar_markdown(nome_exibicao)}\n"
             f"• *Valor:* *{val_fmt}*\n"
             f"{bloco_parcelas}"
-            f"• *Conta/Cartão:* {lancamento.conta_ou_cartao}\n"
-            f"• *Categoria:* {lancamento.categoria} ({lancamento.uso_dinheiro})\n"
+            f"• *Conta/Cartão:* {escapar_markdown(lancamento.conta_ou_cartao)}\n"
+            f"• *Categoria:* {escapar_markdown(lancamento.categoria)} ({escapar_markdown(lancamento.uso_dinheiro)})\n"
             f"• *Mês Competência:* {lancamento.mes_competencia}\n"
             "━━━━━━━━━━━━━━━━━━━━━━"
         )
@@ -751,12 +752,18 @@ class TelegramBotService:
                     "━━━━━━━━━━━━━━━━━━━━━━"
                 )
                 if relatorio.alertas_variacao_fixos:
-                    alertas_fmt = "\n".join(f"  • {a}" for a in relatorio.alertas_variacao_fixos)
+                    alertas_fmt = "\n".join(
+                        f"  • {escapar_markdown(a)}" for a in relatorio.alertas_variacao_fixos
+                    )
                     resumo_txt += f"\n\n⚠️ *Variação acima de 15% em Gastos Fixos:*\n{alertas_fmt}"
                 self._telegram.enviar_mensagem(resumo_txt, chat_id=chat_id)
             except Exception as exc:
                 logger.error("Erro ao processar anexo do Telegram: %s", exc, exc_info=True)
-                self._telegram.enviar_mensagem(f"❌ Erro ao processar arquivo: {exc}", chat_id=chat_id)
+                self._telegram.enviar_mensagem(
+                    f"❌ Erro ao processar arquivo: {exc}",
+                    chat_id=chat_id,
+                    parse_mode=None,
+                )
 
     def disparar_resumo_semanal(self, dry_run: bool = False) -> str:
         """Atualiza investimentos e dispara o resumo semanal no Telegram."""
@@ -818,17 +825,18 @@ class TelegramBotService:
             desc = item["descricao"]
             val_fmt = formatar_brl(item["valor"])
             conta = item["conta"]
+            desc_cmd = desc.replace("`", "'")
 
             msg = (
                 "🔔 *Lembrete de Gasto Fixo Previsto Hoje:*\n"
                 "━━━━━━━━━━━━━━━━━━━━━━\n"
-                f"• *Item:* {desc}\n"
+                f"• *Item:* {escapar_markdown(desc)}\n"
                 f"• *Valor:* *{val_fmt}*\n"
-                f"• *Meio de Pagamento:* {conta}\n"
+                f"• *Meio de Pagamento:* {escapar_markdown(conta)}\n"
                 f"• *Data Prevista:* {hoje.strftime('%d/%m/%Y')}\n"
                 "━━━━━━━━━━━━━━━━━━━━━━\n"
                 "👉 Esse valor caiu certinho na conta/cartão?\n\n"
-                f"💡 Toque no botão rápido abaixo para confirmar (ou envie `/confirmar {desc}`)."
+                f"💡 Toque no botão rápido abaixo para confirmar (ou envie `/confirmar {desc_cmd}`)."
             )
             if not dry_run:
                 if idx == len(previstos) - 1:
@@ -952,7 +960,7 @@ class TelegramBotService:
         cartao = self._parser.resolver_conta(partes[0])
         if not cartao:
             self._telegram.enviar_mensagem(
-                f"⚠️ Cartão '{partes[0]}' não reconhecido. Use `santander`, `bradesco` ou `inter`.",
+                f"⚠️ Cartão '{escapar_markdown(partes[0])}' não reconhecido. Use `santander`, `bradesco` ou `inter`.",
                 chat_id=chat_id,
             )
             return

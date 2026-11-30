@@ -16,6 +16,7 @@ from financas.domain.models import Periodicidade, formatar_brl
 from financas.notion.client import NotionClient
 from financas.notion.repositories import NotionRepositories
 from financas.services.investments import InvestimentosService
+from financas.telegram.client import escapar_markdown
 
 logger = logging.getLogger(__name__)
 
@@ -72,15 +73,16 @@ class TelegramReportBuilder:
             linhas.append("  • Nenhuma fatura ativa encontrada.")
         minha_parte_cartoes = self._obter_minha_parte_por_conta(mes_label) if cartoes else {}
         for nome_cartao, val_fatura in cartoes.items():
+            nome_cartao_md = escapar_markdown(nome_cartao)
             val_meu = minha_parte_cartoes.get(nome_cartao)
             if val_meu is not None and Decimal("0.00") <= val_meu < val_fatura:
                 val_terceiros = val_fatura - val_meu
                 linhas.append(
-                    f"  • {nome_cartao}: *{formatar_brl(val_fatura)}* "
+                    f"  • {nome_cartao_md}: *{formatar_brl(val_fatura)}* "
                     f"(Meu: *{formatar_brl(val_meu)}* | Terceiros: {formatar_brl(val_terceiros)})"
                 )
             else:
-                linhas.append(f"  • {nome_cartao}: *{formatar_brl(val_fatura)}*")
+                linhas.append(f"  • {nome_cartao_md}: *{formatar_brl(val_fatura)}*")
 
         if proximos_fixos:
             linhas.append("")
@@ -88,7 +90,9 @@ class TelegramReportBuilder:
             for item in proximos_fixos:
                 val_str = formatar_brl(item["valor"])
                 dt_str = item["data"].strftime("%d/%m")
-                linhas.append(f"  • {dt_str} — {item['nome']}: {val_str} ({item['conta']})")
+                nome_md = escapar_markdown(item["nome"])
+                conta_md = escapar_markdown(item["conta"])
+                linhas.append(f"  • {dt_str} — {nome_md}: {val_str} ({conta_md})")
 
         linhas.append("")
         linhas.append("📈 *Patrimônio & Investimentos:*")
@@ -199,14 +203,14 @@ class TelegramReportBuilder:
             linhas.append("  • Sem gastos lançados neste ciclo.")
         for cat, val in top_cats:
             pct = (val / total_pessoal * Decimal("100")) if total_pessoal > 0 else Decimal("0")
-            linhas.append(f"  • {cat}: *{formatar_brl(val)}* ({pct:.1f}%)")
+            linhas.append(f"  • {escapar_markdown(cat)}: *{formatar_brl(val)}* ({pct:.1f}%)")
 
         if usos_ord:
             linhas.append("")
             linhas.append("⚖️ *Essencial vs Não Essencial:*")
             for uso, val in usos_ord:
                 pct = (val / total_pessoal * Decimal("100")) if total_pessoal > 0 else Decimal("0")
-                linhas.append(f"  • {uso}: *{formatar_brl(val)}* ({pct:.1f}%)")
+                linhas.append(f"  • {escapar_markdown(uso)}: *{formatar_brl(val)}* ({pct:.1f}%)")
 
         linhas.append("━━━━━━━━━━━━━━━━━━━━━━")
         return "\n".join(linhas)
@@ -239,11 +243,13 @@ class TelegramReportBuilder:
         ]
         for p in ativas[:12]:
             tag = " _(terceiro)_" if p.get("de_quem") != "Meu" else ""
-            fim_txt = f" • até {p['fim']}" if p.get("fim") else ""
+            fim_txt = f" • até {escapar_markdown(p['fim'])}" if p.get("fim") else ""
+            gasto_md = escapar_markdown(p["gasto"], dentro_entidade=True)
+            cartao_md = escapar_markdown(p["cartao"])
             linhas.append(
-                f"  • *{p['gasto']}*{tag}: {p['parcela_atual']:02d}/{p['total_parcelas']:02d} • "
+                f"  • *{gasto_md}*{tag}: {p['parcela_atual']:02d}/{p['total_parcelas']:02d} • "
                 f"{formatar_brl(p['valor_parcela'])}/mês • Falta *{formatar_brl(p['falta_pagar'])}* "
-                f"({p['cartao']}{fim_txt})"
+                f"({cartao_md}{fim_txt})"
             )
         if len(ativas) > 12:
             linhas.append(f"  _... e mais {len(ativas) - 12} parcelamento(s) em 📦 Parcelas._")
