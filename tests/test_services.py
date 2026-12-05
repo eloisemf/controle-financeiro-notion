@@ -409,6 +409,72 @@ class TestServicesAndDryRun(unittest.TestCase):
         )
         self.assertIsNone(nao_encontrada)
 
+    def test_buscar_chave_telegram_manual_concilia_parcelado_na_virada_de_mes(self) -> None:
+        from financas.domain.models import ChaveIdempotencia
+        from financas.services.ingestion import FaturaIngestionService
+
+        chave_dez_manual = ChaveIdempotencia(
+            data_iso="2026-12-01",
+            centavos=12166,
+            conta_norm="santander credito",
+            mes_competencia="2026-dezembro",
+            descricao_norm="passagem - parc 01/03",
+        )
+        chave_dez_fatura = ChaveIdempotencia(
+            data_iso="2026-12-30",
+            centavos=12166,
+            conta_norm="santander credito",
+            mes_competencia="2026-dezembro",
+            descricao_norm="cod-loja - parc 01/03",
+        )
+        self.assertEqual(
+            FaturaIngestionService._buscar_chave_telegram_manual(
+                chave_dez_fatura, {chave_dez_manual: "page-dez"}
+            ),
+            chave_dez_manual,
+        )
+
+        chave_fev_manual = ChaveIdempotencia(
+            data_iso="2027-02-01",
+            centavos=12166,
+            conta_norm="santander credito",
+            mes_competencia="2027-fevereiro",
+            descricao_norm="passagem - parc 03/03",
+        )
+        chave_fev_fatura = ChaveIdempotencia(
+            data_iso="2027-02-28",
+            centavos=12166,
+            conta_norm="santander credito",
+            mes_competencia="2027-fevereiro",
+            descricao_norm="cod-loja - parc 03/03",
+        )
+        self.assertEqual(
+            FaturaIngestionService._buscar_chave_telegram_manual(
+                chave_fev_fatura, {chave_fev_manual: "page-fev"}
+            ),
+            chave_fev_manual,
+        )
+
+        chave_meio_mes = ChaveIdempotencia(
+            data_iso="2026-12-05",
+            centavos=12166,
+            conta_norm="santander credito",
+            mes_competencia="2026-dezembro",
+            descricao_norm="passagem - parc 01/03",
+        )
+        chave_distante = ChaveIdempotencia(
+            data_iso="2026-12-20",
+            centavos=12166,
+            conta_norm="santander credito",
+            mes_competencia="2026-dezembro",
+            descricao_norm="cod-loja - parc 01/03",
+        )
+        self.assertIsNone(
+            FaturaIngestionService._buscar_chave_telegram_manual(
+                chave_distante, {chave_meio_mes: "page-meio"}
+            )
+        )
+
     def test_transacoes_repository_listar_previstos_periodo(self) -> None:
         from financas.notion.repositories.transacoes import TransacoesRepository
 

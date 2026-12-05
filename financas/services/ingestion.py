@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import calendar
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
@@ -319,7 +320,12 @@ class FaturaIngestionService:
         chaves_mes: dict[ChaveIdempotencia, str],
         tolerancia_dias: int = 2,
     ) -> ChaveIdempotencia | None:
-        """Localiza lançamento manual do Telegram (`Name=''`) no mesmo mês/valor com até ±2 dias."""
+        """Localiza lançamento manual do Telegram (`Name=''` ou parcelado `- parc XX/YY`) no mesmo mês/valor.
+
+        Aceita ±`tolerancia_dias` (padrão 2 dias). Para compras parceladas (`- parc XX/YY`), também
+        tolera virada de mês causada por `data_parcela_na_competencia` (ex.: compra em 30/11
+        projetada em 30/12 vs. lançamento manual no Telegram em 01/12).
+        """
         try:
             data_alvo = date.fromisoformat(chave.data_iso)
         except ValueError:
@@ -331,9 +337,10 @@ class FaturaIngestionService:
         melhor: ChaveIdempotencia | None = None
         menor_diff: int | None = None
         for k in chaves_mes:
-            descricao_compativel = k.descricao_norm == "" or (
+            eh_match_parcela = (
                 sufixo_parcela is not None and k.descricao_norm.endswith(sufixo_parcela)
             )
+            descricao_compativel = k.descricao_norm == "" or eh_match_parcela
             if (
                 descricao_compativel
                 and k.centavos == chave.centavos
@@ -341,12 +348,19 @@ class FaturaIngestionService:
                 and cls._contas_equivalentes(k.conta_norm, chave.conta_norm)
             ):
                 try:
-                    diff = abs((date.fromisoformat(k.data_iso) - data_alvo).days)
+                    data_k = date.fromisoformat(k.data_iso)
                 except ValueError:
                     continue
-                if diff <= tolerancia_dias and (menor_diff is None or diff < menor_diff):
+                diff = abs((data_k - data_alvo).days)
+                diff_efetivo = diff
+                limite = tolerancia_dias
+                if eh_match_parcela and data_k.year == data_alvo.year and data_k.month == data_alvo.month:
+                    dias_no_mes = calendar.monthrange(data_alvo.year, data_alvo.month)[1]
+                    diff_efetivo = min(diff, dias_no_mes - diff)
+                    limite = tolerancia_dias + 2
+                if diff_efetivo <= limite and (menor_diff is None or diff_efetivo < menor_diff):
                     melhor = k
-                    menor_diff = diff
+                    menor_diff = diff_efetivo
         return melhor
 
     @classmethod
