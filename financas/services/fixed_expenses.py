@@ -40,21 +40,34 @@ class FixedExpensesReport:
         return bool(self.previstos_criados or self.datas_previstas_ajustadas)
 
     def formatar_resumo(self) -> str:
-        prefixo = "[DRY-RUN / SIMULAÇÃO] " if self.dry_run else ""
+        sep = "=" * 68
+        titulo = (
+            "🧪 [DRY-RUN / SIMULAÇÃO] LANÇAMENTO DE GASTOS FIXOS"
+            if self.dry_run
+            else "📌 LANÇAMENTO DE GASTOS FIXOS"
+        )
         acao_criados = "Previstos que seriam criados" if self.dry_run else "Previstos criados"
         linhas = [
-            f"{prefixo}Competência: {self.mes_competencia} | Gastos fixos ativos lidos: {self.ativos_encontrados}",
-            f"[+] {acao_criados} ({len(self.previstos_criados)}): {self.previstos_criados}",
-            f"[=] Já lançados no mês ({len(self.ignorados_ja_lancados)}): {self.ignorados_ja_lancados}",
+            sep,
+            titulo,
+            sep,
+            f"• Competência           : {self.mes_competencia}",
+            f"• Gastos fixos ativos   : {self.ativos_encontrados}",
         ]
-        if self.datas_previstas_ajustadas:
-            linhas.append(
-                f"[~] Datas previstas ajustadas ({len(self.datas_previstas_ajustadas)}): {self.datas_previstas_ajustadas}"
-            )
-        if self.ignorados_incompletos:
-            linhas.append(
-                f"[!] Ignorados por falta de conta/valor ({len(self.ignorados_incompletos)}): {self.ignorados_incompletos}"
-            )
+        secoes: list[tuple[str, list[str]]] = [
+            (f"✅ {acao_criados} ({len(self.previstos_criados)}):", self.previstos_criados),
+            (f"🔄 Datas previstas ajustadas ({len(self.datas_previstas_ajustadas)}):", self.datas_previstas_ajustadas),
+            (f"⏭️ Já lançados no mês ({len(self.ignorados_ja_lancados)}):", self.ignorados_ja_lancados),
+            (f"⚠️ Ignorados por falta de conta/valor ({len(self.ignorados_incompletos)}):", self.ignorados_incompletos),
+        ]
+        for cabecalho, itens in secoes:
+            if not itens:
+                continue
+            linhas.append("")
+            linhas.append(cabecalho)
+            for item in itens:
+                linhas.append(f"   • {item}")
+        linhas.append(sep)
         return "\n".join(linhas)
 
 

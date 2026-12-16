@@ -5,7 +5,7 @@
 [![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-Serverless%20Cron-2088FF?logo=github-actions)](.github/workflows/)
 [![Architecture](https://img.shields.io/badge/Architecture-Clean%20%2F%20DDD%20Lite-success)](#arquitetura-de-software)
 [![Notion API](https://img.shields.io/badge/Notion%20API-2022--06--28-black?logo=notion)](https://developers.notion.com/)
-[![Tests](https://img.shields.io/badge/Tests-59%20Passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-108%20Passing-brightgreen)](tests/)
 
 Motor de automação financeira ponta a ponta desenvolvido em **Python**, integrando **bot assistente no Telegram**, **parsers determinísticos**, **visão computacional multimodal via LLM (Google Gemini Flash)** e a **API REST do Notion**, com rotinas automáticas gratuitas no **GitHub Actions**.
 
@@ -102,8 +102,8 @@ O repositório conta com 4 workflows automáticos configurados em `.github/workf
 | :--- | :--- | :--- | :--- |
 | **`telegram_sync.yml`** | A cada 2h das **10h às 22h BRT** (`0 13,15,17,19,21,23,1 * * *` UTC) | Via botão *"Run workflow"* | Sincroniza mensagens e prints pendentes no Telegram com o Notion; às 10h da manhã envia lembretes dos gastos previstos do dia. |
 | **`weekly_routine.yml`** | Todo **domingo às 20h BRT** (`0 23 * * 0` UTC) | Via botão *"Run workflow"* | Busca cotações de investimentos (B3 / Tesouro) e envia o resumo financeiro semanal no seu Telegram. |
-| **`monthly_routines.yml`** | Dia **1º do mês às 06h BRT** (`0 9 1 * *` UTC) | Permite escolher: `lancar_fixos`, `fechar_mes` ou `ambos` | Lança todos os gastos fixos recorrentes como `Previsto` no novo mês do Notion e notifica no Telegram. |
-| **`ci.yml`** | A cada `push` ou `pull_request` na branch `main` | Automático | Executa a suíte de 59 testes unitários em ambiente isolado. |
+| **`monthly_routines.yml`** | Dia **24 às 20h BRT** (`lancar_fixos` + `fechar_mes`) e Dia **26 às 00:05 BRT** (`virar_mes`) | Permite escolher: `lancar_fixos`, `fechar_mes`, `virar_mes` ou `ambos` | Provisiona os gastos fixos do próximo ciclo (`Previsto`), gera snapshot patrimonial e vira o checkbox `Mês Vigente?` no Notion. |
+| **`ci.yml`** | A cada `push` ou `pull_request` na branch `main` | Automático | Executa a suíte de 108 testes unitários em ambiente isolado. |
 
 ### Configuração de Secrets no GitHub
 Para que os workflows acessem o Notion e o Telegram, basta configurar o segredo no GitHub:
@@ -150,7 +150,7 @@ Controle-Financeiro/
 │       ├── fixed_expenses.py # GastosFixosService (provisionamento mensal de custos recorrentes)
 │       ├── investments.py    # InvestimentosService (cotações de mercado e snapshots)
 │       └── market_data.py    # MarketDataService (APIs de cotações B3 e Tesouro Transparente)
-├── tests/                    # Suíte com 59 testes unitários determinísticos
+├── tests/                    # Suíte com 108 testes unitários determinísticos
 ├── regras_telegram.example.json  # Template de apelidos de contas e categorias do Telegram
 ├── regras_categoria.example.json # Template de palavras-chave de classificação de faturas
 ├── telegram_bot.py           # Ponto de entrada CLI do Telegram
@@ -235,6 +235,12 @@ Para proteger a privacidade de dados e ao mesmo tempo permitir que as automaçõ
    * Todos os cálculos utilizam `decimal.Decimal` estrito com 2 casas decimais para evitar imprecisões de ponto flutuante binário.
 3. **Fluxo de Caixa com Saldo Livre Real:**
    * O Notion calcula em tempo real o saldo disponível descontando despesas realizadas e gastos fixos previstos, preservando a fatia de investimentos.
+4. **Enquadramento Automático de `Uso do dinheiro` nas Faturas:**
+   * Categorias de despesas essenciais (`Alimentação`, `Aluguel`, `Condominio`, `Luz`, `Agua`, `Internet`, `Celular`, `Saúde`, `Farmácia`, `Transporte Público`, `Manutenção da Casa`, `Limpeza & Higiene`) recebem `Essencial`.
+   * Categorias de consumo discricionário ou conveniência (`Transporte Privado`, `Ajuda Familiar`, `Lanche`, `Streamings`, `Lazer`, `Roupa`, `Diversos`, etc.) recebem `Nao essencial`.
+5. **Transcrição Sidecar Editável para Prints:**
+   * Ao processar uma imagem via Gemini Vision (`--dry-run` ou normal), o parser grava automaticamente um `.txt` homônimo ao lado da imagem (`DD/MM/AAAA Descricao R$ 0,00 | Categoria | Uso`).
+   * Execuções seguintes reaproveitam esse `.txt` localmente sem chamar a API do Gemini novamente, permitindo editar datas, valores, categorias ou remover linhas antes de gravar no Notion.
 
 ---
 
@@ -287,14 +293,16 @@ python atualizar_investimentos.py --cotacao    # Atualiza preços de mercado (B3
 python atualizar_investimentos.py --fechar-mes # Gera o snapshot patrimonial do mês no Notion
 
 # --- Ingestão de Arquivos ---
-python ingest_fatura.py --apply           # Processa arquivos da pasta faturas/
+python ingest_fatura.py --dry-run         # Lê arquivos de faturas/ sem gravar (gera .txt sidecar editável para prints)
+python ingest_fatura.py -i                # Simula e pede confirmação [s/N] antes de gravar no Notion
+python ingest_fatura.py                   # Grava arquivos da pasta faturas/ (reaproveita .txt sidecar se existir)
 ```
 
 ---
 
 ## 🧪 Suíte de Testes Automatizados
 
-Para rodar todos os 59 testes unitários determinísticos:
+Para rodar todos os 108 testes unitários determinísticos:
 
 ```bash
 python -m unittest discover -s tests -v
@@ -302,7 +310,7 @@ python -m unittest discover -s tests -v
 
 Saída esperada:
 ```text
-Ran 59 tests in 0.54s - OK
+Ran 108 tests - OK
 ```
 
 ---

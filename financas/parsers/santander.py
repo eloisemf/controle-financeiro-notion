@@ -29,6 +29,8 @@ from financas.domain.models import (
     Pessoa,
     Recorrencia,
     TipoTransacao,
+    UsoDinheiro,
+    formatar_brl,
     normalizar_texto_chave,
     para_decimal,
 )
@@ -540,7 +542,7 @@ class SantanderCartaoVisionParser(BaseDocumentoParser):
     _RE_TXT_LINHA = re.compile(
         r"^(\d{2})/(\d{2})(?:/(\d{4}))?\s+(.+?)\s+(?:R\$\s*)?([\d\.]+,\d{2})$"
     )
-    _RE_PARC = re.compile(r"\b(\d{1,2})/(\d{1,2})\b")
+    _RE_PARC = re.compile(r"(?:\s*-\s*parc\.?\s*)?\b(\d{1,2})/(\d{1,2})\b", re.IGNORECASE)
 
     def __init__(
         self,
@@ -586,6 +588,21 @@ class SantanderCartaoVisionParser(BaseDocumentoParser):
             return self.parse_imagem_gemini(path, ano_referencia=ano_referencia)
         raise ValueError(f"Formato não suportado para fatura aberta: {sufixo}")
 
+    @staticmethod
+    def _normalizar_uso_override(texto_uso: str) -> str | None:
+        chave = normalizar_texto_chave(texto_uso)
+        if not chave:
+            return None
+        if chave.startswith("ess"):
+            return UsoDinheiro.ESSENCIAL.value
+        if chave.startswith("nao"):
+            return UsoDinheiro.NAO_ESSENCIAL.value
+        if chave.startswith("emp"):
+            return UsoDinheiro.EMPRESTIMO.value
+        if chave.startswith("inv"):
+            return UsoDinheiro.INVESTIMENTO.value
+        return texto_uso.strip()
+
     def parse_texto_colado(
         self, texto: str, ano_referencia: int | None = None
     ) -> list[LancamentoTransacao]:
@@ -595,7 +612,21 @@ class SantanderCartaoVisionParser(BaseDocumentoParser):
 
         for ln in texto.splitlines():
             linha = ln.strip()
-            m = self._RE_TXT_LINHA.match(linha)
+            if not linha or linha.startswith("#"):
+                continue
+
+            cat_override: str | None = None
+            uso_override: str | None = None
+            parte_principal = linha
+            if "|" in linha:
+                partes = [p.strip() for p in linha.split("|")]
+                parte_principal = partes[0]
+                if len(partes) >= 2 and partes[1]:
+                    cat_override = partes[1]
+                if len(partes) >= 3 and partes[2]:
+                    uso_override = self._normalizar_uso_override(partes[2])
+
+            m = self._RE_TXT_LINHA.match(parte_principal)
             if not m:
                 continue
             d_s, m_s, a_s, desc_bruta, val_s = m.groups()
@@ -617,7 +648,10 @@ class SantanderCartaoVisionParser(BaseDocumentoParser):
                 desc_limpa = desc_bruta.strip()
 
             valor = exigir_decimal(val_s, contexto=desc_limpa)
-            cat, incerto = self._classificador.classificar_descricao(desc_limpa)
+            if cat_override:
+                cat, incerto = cat_override, False
+            else:
+                cat, incerto = self._classificador.classificar_descricao(desc_limpa)
             lancamentos.append(
                 LancamentoTransacao.criar_saida_classificada(
                     descricao=desc_limpa,
@@ -629,9 +663,42 @@ class SantanderCartaoVisionParser(BaseDocumentoParser):
                     incerto=incerto,
                     parcela_atual=p_atual,
                     total_parcelas=p_total,
+                    uso_dinheiro=uso_override,
                 )
             )
         return self._ajustar_competencia_parcelas_fatura_aberta(lancamentos)
+
+    def salvar_sidecar_txt(
+        self, image_path: Path, lancamentos: list[LancamentoTransacao]
+    ) -> Path | None:
+        """Grava a transcrição editável `.txt` ao lado da imagem para revisão/reuso sem nova chamada à API."""
+        sidecar_path = image_path.with_suffix(".txt")
+        linhas = [
+            "# Transcrição extraída automaticamente (edite data, valor, categoria, uso ou apague linhas antes de rodar sem --dry-run)",
+            "# Formato: DD/MM/AAAA Descricao [XX/YY] R$ 0,00 | Categoria | Uso",
+        ]
+        for item in lancamentos:
+            desc_base = re.sub(
+                r"\s*-?\s*parc\.?\s*\d{1,2}/\d{1,2}\s*$",
+                "",
+                item.descricao,
+                flags=re.IGNORECASE,
+            ).strip()
+            if item.eh_parcelado and item.parcela_atual and item.total_parcelas:
+                desc_fmt = f"{desc_base} {item.parcela_atual:02d}/{item.total_parcelas:02d}"
+            else:
+                desc_fmt = desc_base
+            uso = item.uso_dinheiro or UsoDinheiro.por_categoria(item.categoria)
+            linhas.append(
+                f"{item.data_compra.strftime('%d/%m/%Y')} {desc_fmt} {formatar_brl(item.valor)} | {item.categoria} | {uso}"
+            )
+        try:
+            sidecar_path.write_text("\n".join(linhas) + "\n", encoding="utf-8")
+            logger.info("Transcrição editável salva em: %s", sidecar_path)
+            return sidecar_path
+        except OSError as exc:
+            logger.warning("Não foi possível salvar transcrição sidecar (%s): %s", sidecar_path, exc)
+            return None
 
     def parse_imagem_gemini(
         self, image_path: Path, ano_referencia: int | None = None
@@ -723,7 +790,10 @@ class SantanderCartaoVisionParser(BaseDocumentoParser):
                     total_parcelas=obj.get("total_parcelas"),
                 )
             )
-        return self._ajustar_competencia_parcelas_fatura_aberta(lancamentos)
+        ajustados = self._ajustar_competencia_parcelas_fatura_aberta(lancamentos)
+        if ajustados:
+            self.salvar_sidecar_txt(image_path, ajustados)
+        return ajustados
 
     def _ajustar_competencia_parcelas_fatura_aberta(
         self, lancamentos: list[LancamentoTransacao]

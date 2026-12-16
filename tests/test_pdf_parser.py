@@ -220,6 +220,68 @@ class TestDocumentParsers(unittest.TestCase):
         self.assertEqual(itens[1].mes_competencia, "2026-Dezembro")
         self.assertEqual(itens[1].data_compra, date(2026, 12, 11))
 
+    def test_sidecar_txt_roundtrip_editavel_e_listar_arquivos_sem_duplicidade(self) -> None:
+        from pathlib import Path
+        import tempfile
+
+        from financas.cli import listar_arquivos_alvo
+        from financas.domain.models import LancamentoTransacao
+        from financas.parsers.santander import SantanderCartaoVisionParser
+
+        parser = SantanderCartaoVisionParser()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            pasta = Path(tmp_dir)
+            img_path = pasta / "fatura_print.jpg"
+            img_path.write_bytes(b"img")
+            avulso_path = pasta / "avulso.txt"
+            avulso_path.write_text("05/12/2026 LOJA TESTE R$ 10,00\n", encoding="utf-8")
+
+            lancs = [
+                LancamentoTransacao.criar_saida_classificada(
+                    descricao="LOJA_TRANSPORTE",
+                    valor=Decimal("25.90"),
+                    data_compra=date(2026, 12, 11),
+                    mes_competencia="2026-Dezembro",
+                    conta_ou_cartao="Santander Credito",
+                    categoria="Transporte Privado",
+                    incerto=False,
+                ),
+                LancamentoTransacao.criar_saida_classificada(
+                    descricao="LOJA PARC",
+                    valor=Decimal("100.00"),
+                    data_compra=date(2026, 12, 12),
+                    mes_competencia="2026-Dezembro",
+                    conta_ou_cartao="Santander Credito",
+                    categoria="Roupa",
+                    incerto=False,
+                    parcela_atual=1,
+                    total_parcelas=3,
+                ),
+            ]
+            sidecar = parser.salvar_sidecar_txt(img_path, lancs)
+            self.assertIsNotNone(sidecar)
+            assert sidecar is not None
+            self.assertTrue(sidecar.is_file())
+
+            # Edita categoria e uso manualmente na primeira linha e verifica round-trip
+            conteudo_orig = sidecar.read_text(encoding="utf-8")
+            conteudo_editado = conteudo_orig.replace(
+                "| Transporte Privado | Nao essencial", "| Viagem | Essencial"
+            )
+            sidecar.write_text(conteudo_editado, encoding="utf-8")
+
+            reextraidos = parser.parse_arquivo(img_path)
+            self.assertEqual(len(reextraidos), 2)
+            self.assertEqual(reextraidos[0].categoria, "Viagem")
+            self.assertEqual(reextraidos[0].uso_dinheiro, "Essencial")
+            self.assertEqual(reextraidos[1].descricao_com_parcela, "LOJA PARC - Parc 01/03")
+            self.assertEqual(reextraidos[1].categoria, "Roupa")
+            self.assertEqual(reextraidos[1].uso_dinheiro, "Nao essencial")
+
+            # listar_arquivos_alvo ignora o sidecar pareado e mantem o avulso
+            alvos = listar_arquivos_alvo(pasta)
+            self.assertEqual(alvos, [avulso_path, img_path])
+
 
 if __name__ == "__main__":
     unittest.main()

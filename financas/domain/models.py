@@ -141,6 +141,25 @@ class Periodicidade(str, Enum):
     ANUAL = "Anual"
 
 
+CATEGORIAS_ESSENCIAIS: frozenset[str] = frozenset(
+    {
+        "alimentacao",
+        "aluguel",
+        "condominio",
+        "luz",
+        "agua",
+        "internet",
+        "celular",
+        "saude",
+        "farmacia",
+        "transporte publico",
+        "manutencao da casa",
+        "limpeza & higiene",
+        "limpeza e higiene",
+    }
+)
+
+
 class UsoDinheiro(str, Enum):
     ESSENCIAL = "Essencial"
     NAO_ESSENCIAL = "Nao essencial"
@@ -150,6 +169,14 @@ class UsoDinheiro(str, Enum):
     @classmethod
     def por_incerteza(cls, incerto: bool) -> str:
         return cls.NAO_ESSENCIAL.value if incerto else cls.ESSENCIAL.value
+
+    @classmethod
+    def por_categoria(cls, categoria: str, incerto: bool = False) -> str:
+        if incerto or not categoria:
+            return cls.NAO_ESSENCIAL.value
+        if normalizar_texto_chave(categoria) in CATEGORIAS_ESSENCIAIS:
+            return cls.ESSENCIAL.value
+        return cls.NAO_ESSENCIAL.value
 
 
 @dataclass(frozen=True)
@@ -370,6 +397,7 @@ class LancamentoTransacao:
         incerto: bool,
         parcela_atual: int | None = None,
         total_parcelas: int | None = None,
+        uso_dinheiro: str | None = None,
     ) -> LancamentoTransacao:
         """Factory para criar lançamentos de saída com classificação e prioridade padronizadas."""
         return cls(
@@ -384,7 +412,7 @@ class LancamentoTransacao:
             status=StatusTransacao.REALIZADO,
             parcela_atual=parcela_atual,
             total_parcelas=total_parcelas,
-            uso_dinheiro=UsoDinheiro.por_incerteza(incerto),
+            uso_dinheiro=uso_dinheiro or UsoDinheiro.por_categoria(categoria, incerto),
         )
 
     @property

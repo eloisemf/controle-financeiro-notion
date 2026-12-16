@@ -105,9 +105,17 @@ def listar_arquivos_alvo(alvo: Path) -> list[Path]:
     if alvo.is_file():
         return [alvo]
     if alvo.is_dir():
-        return sorted(
+        candidatos = sorted(
             p for p in alvo.iterdir() if p.is_file() and p.suffix.lower() in EXTENSOES_SUPORTADAS
         )
+        stems_imagem = {
+            p.stem.lower() for p in candidatos if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+        }
+        return [
+            p
+            for p in candidatos
+            if not (p.suffix.lower() == ".txt" and p.stem.lower() in stems_imagem)
+        ]
     raise FileNotFoundError(f"Caminho não encontrado: {alvo}")
 
 
@@ -220,6 +228,14 @@ def executar_ingest(args: argparse.Namespace) -> None:
                 interactive=args.interactive,
                 mensagem_confirmacao=f"Deseja aplicar as alterações de '{arq.name}' no Notion?",
             )
+            if args.dry_run and arq.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}:
+                sidecar = arq.with_suffix(".txt")
+                if sidecar.is_file():
+                    print(f"📝 Transcrição editável salva em: {sidecar}")
+                    print(
+                        "💡 Se quiser corrigir data, valor, categoria, uso ou apagar alguma linha, "
+                        "edite esse .txt e rode novamente sem --dry-run (reaproveita sem chamar o Gemini)."
+                    )
 
 
 def executar_fixos(args: argparse.Namespace) -> None:

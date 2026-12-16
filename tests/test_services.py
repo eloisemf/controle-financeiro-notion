@@ -698,6 +698,29 @@ class TestServicesAndDryRun(unittest.TestCase):
         self.assertEqual(res2["desmarcados"], ["2026-Novembro"])
         self.assertEqual(mock_client.update_page.call_count, 2)
 
+    def test_ingestion_report_formatar_resumo_legivel_por_linha(self) -> None:
+        from financas.services.ingestion import IngestionReport
+
+        rel_real = IngestionReport(
+            dry_run=False,
+            extraidos_da_fatura=3,
+            parcelas_futuras_projetadas=0,
+            gravados=["2026-Dezembro | 15/12 | LOJA_A — R$ 33,96 (Diversos)"],
+            conciliados_previsto_para_realizado=[
+                "2026-Dezembro | 12/12 | Celular ('Operadora') — R$ 30,00"
+            ],
+            ignorados_por_idempotencia=["2026-Dezembro | 05/12 | LOJA_B — R$ 68,00"],
+        )
+        txt = rel_real.formatar_resumo()
+        self.assertIn("   • 2026-Dezembro | 15/12 | LOJA_A — R$ 33,96 (Diversos)", txt)
+        self.assertIn("   • 2026-Dezembro | 12/12 | Celular ('Operadora') — R$ 30,00", txt)
+        self.assertIn("   • 2026-Dezembro | 05/12 | LOJA_B — R$ 68,00", txt)
+        self.assertNotIn("['", txt)
+        self.assertNotIn("Órfãos", txt)
+
+        rel_dry = IngestionReport(dry_run=True, gravados=["item teste"])
+        self.assertIn("[DRY-RUN / SIMULAÇÃO]", rel_dry.formatar_resumo())
+
 
 if __name__ == "__main__":
     unittest.main()

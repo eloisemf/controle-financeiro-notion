@@ -28,6 +28,7 @@ from financas.domain.models import (
     StatusTransacao,
     UsoDinheiro,
     VinculoGastoFixo,
+    formatar_brl,
 )
 from financas.notion.client import NotionClient
 from financas.notion.repositories import NotionRepositories
@@ -85,33 +86,62 @@ class IngestionReport:
         )
 
     def formatar_resumo(self) -> str:
-        prefixo = "[DRY-RUN / SIMULAÇÃO] " if self.dry_run else ""
-        verbo_criados = "Lançamentos que seriam criados" if self.dry_run else "Lançamentos criados no Notion"
-        verbo_conciliados = (
-            "Gastos fixos que seriam conciliados (Previsto -> Realizado)"
+        sep = "=" * 68
+        titulo = (
+            "🧪 [DRY-RUN / SIMULAÇÃO] RESUMO DA IMPORTAÇÃO"
             if self.dry_run
-            else "Gastos fixos conciliados (Previsto -> Realizado)"
+            else "📥 RESUMO DA IMPORTAÇÃO"
+        )
+        verbo_criados = "Seriam criados" if self.dry_run else "Criados no Notion"
+        verbo_conciliados = (
+            "Seriam conciliados (Previsto -> Realizado / Manual)"
+            if self.dry_run
+            else "Conciliados (Previsto -> Realizado / Manual)"
         )
         verbo_religados = (
-            "Lançamentos órfãos que seriam religados ao mês"
+            "Órfãos que seriam religados ao mês"
             if self.dry_run
-            else "Lançamentos órfãos religados ao mês"
+            else "Órfãos religados ao mês"
         )
+
         linhas = [
-            f"{prefixo}Itens extraídos da fatura: {self.extraidos_da_fatura} | Parcelas futuras projetadas: {self.parcelas_futuras_projetadas}",
-            f"[+] {verbo_criados} ({len(self.gravados)}): {self.gravados}",
-            f"[✓] {verbo_conciliados} ({len(self.conciliados_previsto_para_realizado)}): {self.conciliados_previsto_para_realizado}",
-            f"[~] {verbo_religados} ({len(self.religados_ao_mes)}): {self.religados_ao_mes}",
+            sep,
+            titulo,
+            sep,
+            f"• Extraídos da fatura       : {self.extraidos_da_fatura}",
+            f"• Parcelas futuras geradas  : {self.parcelas_futuras_projetadas}",
+        ]
+
+        secoes: list[tuple[str, list[str]]] = [
+            (f"✅ {verbo_criados} ({len(self.gravados)}):", self.gravados),
             (
-                f"[=] Ignorados por idempotência (já existiam) ({len(self.ignorados_por_idempotencia)}): "
-                f"{self.ignorados_por_idempotencia}"
+                f"🔄 {verbo_conciliados} ({len(self.conciliados_previsto_para_realizado)}):",
+                self.conciliados_previsto_para_realizado,
+            ),
+            (f"🔗 {verbo_religados} ({len(self.religados_ao_mes)}):", self.religados_ao_mes),
+            (
+                f"⏭️ Ignorados — já existiam ({len(self.ignorados_por_idempotencia)}):",
+                self.ignorados_por_idempotencia,
+            ),
+            (
+                f"⚠️ Alertas de variação em gastos fixos ({len(self.alertas_variacao_fixos)}):",
+                self.alertas_variacao_fixos,
             ),
         ]
-        if self.alertas_variacao_fixos:
-            linhas.append(
-                f"[!] Alertas de variação em gastos fixos ({len(self.alertas_variacao_fixos)}): "
-                f"{self.alertas_variacao_fixos}"
-            )
+
+        for cabecalho, itens in secoes:
+            if not itens:
+                continue
+            linhas.append("")
+            linhas.append(cabecalho)
+            for item in itens:
+                linhas.append(f"   • {item}")
+
+        if not any(itens for _, itens in secoes):
+            linhas.append("")
+            linhas.append("ℹ️ Nenhum lançamento encontrado para processar.")
+
+        linhas.append(sep)
         return "\n".join(linhas)
 
 
@@ -243,8 +273,8 @@ class FaturaIngestionService:
         assert fixo_match.page_id is not None
         val_receber_fixo = fixo_match.valor_a_receber_para_competencia(ano, mes)
         resumo_fixo = (
-            f"{item.mes_competencia} | {fixo_match.nome} "
-            f"('{item.descricao}') | R$ {item.valor}"
+            f"{item.mes_competencia} | {item.data_compra.strftime('%d/%m')} | "
+            f"{fixo_match.nome} ('{item.descricao}') — {formatar_brl(item.valor)}"
         )
 
         if fixo_match.page_id in vinculos_mes:
@@ -434,7 +464,10 @@ class FaturaIngestionService:
         Retorna `True` se o item foi tratado e não precisa ser criado.
         """
         chave_parcial = chave.chave_parcial
-        resumo_item = f"{item.mes_competencia} | {item.descricao_com_parcela} | R$ {item.valor}"
+        resumo_item = (
+            f"{item.mes_competencia} | {item.data_compra.strftime('%d/%m')} | "
+            f"{item.descricao_com_parcela} — {formatar_brl(item.valor)}"
+        )
 
         if chave in chaves_mes:
             if (
@@ -583,8 +616,10 @@ class FaturaIngestionService:
                     item.status.value,
                     item.data_compra.isoformat(),
                 )
+            cat_txt = f" ({item.categoria})" if item.categoria else ""
             relatorio.gravados.append(
-                f"{item.mes_competencia} | {item.descricao_com_parcela} | R$ {item.valor}"
+                f"{item.mes_competencia} | {item.data_compra.strftime('%d/%m')} | "
+                f"{item.descricao_com_parcela} — {formatar_brl(item.valor)}{cat_txt}"
             )
 
         return relatorio

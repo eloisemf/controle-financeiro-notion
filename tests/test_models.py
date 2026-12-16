@@ -133,6 +133,38 @@ class TestDomainModels(unittest.TestCase):
         self.assertEqual(formatar_brl(Decimal("-44.2")), "-R$ 44,20")
         self.assertEqual(formatar_brl(Decimal("0.00"), com_simbolo=False), "0,00")
 
+    def test_uso_dinheiro_por_categoria_diferencia_essenciais_de_lazer_e_uber(self) -> None:
+        from financas.domain.models import UsoDinheiro
+
+        for cat_nao in ("Transporte Privado", "Ajuda Familiar", "Lanche", "Streamings", "Lazer", "Diversos"):
+            self.assertEqual(UsoDinheiro.por_categoria(cat_nao), "Nao essencial")
+
+        for cat_ess in ("Alimentação", "Saúde", "Aluguel", "Celular", "Transporte Público"):
+            self.assertEqual(UsoDinheiro.por_categoria(cat_ess), "Essencial")
+
+        lanc_uber = LancamentoTransacao.criar_saida_classificada(
+            descricao="LOJA APP TRANSPORTE",
+            valor=Decimal("25.90"),
+            data_compra=date(2026, 12, 11),
+            mes_competencia="2026-Dezembro",
+            conta_ou_cartao="Santander Credito",
+            categoria="Transporte Privado",
+            incerto=False,
+        )
+        self.assertEqual(lanc_uber.uso_dinheiro, "Nao essencial")
+
+        lanc_override = LancamentoTransacao.criar_saida_classificada(
+            descricao="LOJA APP TRANSPORTE",
+            valor=Decimal("25.90"),
+            data_compra=date(2026, 12, 11),
+            mes_competencia="2026-Dezembro",
+            conta_ou_cartao="Santander Credito",
+            categoria="Transporte Privado",
+            incerto=False,
+            uso_dinheiro="Essencial",
+        )
+        self.assertEqual(lanc_override.uso_dinheiro, "Essencial")
+
 
 if __name__ == "__main__":
     unittest.main()
