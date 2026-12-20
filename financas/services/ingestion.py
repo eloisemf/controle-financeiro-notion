@@ -32,6 +32,7 @@ from financas.domain.models import (
 )
 from financas.notion.client import NotionClient
 from financas.notion.repositories import NotionRepositories
+from financas.storage.protocols import LedgerStore
 
 logger = logging.getLogger(__name__)
 
@@ -155,7 +156,7 @@ class FaturaIngestionService:
         calculadora: CalculadoraFatura | None = None,
         regras_terceiros: tuple[RegraCompraTerceiro, ...] | None = None,
         competencia_minima: tuple[int, int] | None = None,
-        repos: NotionRepositories | None = None,
+        repos: LedgerStore | None = None,
         pessoas_cadastradas: Iterable[Pessoa] | None = None,
     ) -> None:
         self._calc = calculadora or CalculadoraFatura()
@@ -167,7 +168,7 @@ class FaturaIngestionService:
             if client is None:
                 raise ValueError("Informe `client` ou `repos` ao instanciar FaturaIngestionService.")
             repos = NotionRepositories.from_client(client, config)
-        self._repos = repos
+        self._repos: LedgerStore = repos
         self._pessoas_override = list(pessoas_cadastradas) if pessoas_cadastradas is not None else None
         self._pessoas_cache: list[Pessoa] | None = None
 

@@ -515,7 +515,8 @@ class TestServicesAndDryRun(unittest.TestCase):
         self.assertEqual(itens[0]["data"], date(2026, 11, 18))
 
     def test_meses_repository_garantir_formulas_analiticas_cria_faltantes(self) -> None:
-        from financas.notion.repositories.meses import MesesRepository
+        from financas.config import NotionDatabaseIds
+        from financas.notion.provisioner import NotionSchemaProvisioner
 
         mock_client = MagicMock()
         mock_client.get_database.return_value = {
@@ -524,8 +525,8 @@ class TestServicesAndDryRun(unittest.TestCase):
                 "Total Faturas Cartões": {"formula": {}},
             }
         }
-        repo = MesesRepository(mock_client, "db-meses")
-        criadas = repo.garantir_formulas_analiticas()
+        provisioner = NotionSchemaProvisioner(mock_client, NotionDatabaseIds(meses="db-meses"))
+        criadas = provisioner.garantir_formulas_analiticas()
 
         self.assertNotIn("Total Faturas Cartões", criadas)
         self.assertEqual(criadas, ["Taxa de Poupança (%)"])

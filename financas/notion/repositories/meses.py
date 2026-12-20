@@ -8,7 +8,6 @@ import logging
 from typing import Any
 
 from financas.domain.billing import competencia_ciclo_atual, formatar_mes_competencia
-from financas.domain.models import CartaoConfig, normalizar_texto_chave
 from financas.notion.builders import (
     NotionParser,
     NotionPropertyBuilder as Prop,
@@ -16,7 +15,7 @@ from financas.notion.builders import (
 )
 from financas.notion.client import NotionClient
 from financas.notion.repositories.base import BaseNotionRepository
-from financas.notion.schema import ColunasMeses, ColunasTransacoes
+from financas.notion.schema import ColunasMeses
 
 logger = logging.getLogger(__name__)
 
@@ -24,62 +23,10 @@ logger = logging.getLogger(__name__)
 class MesesRepository(BaseNotionRepository):
     """Gerencia páginas e propriedades da tabela `Meses`."""
 
-    FORMULAS_BASE: dict[str, str] = {
-        "Pix/Débito": (
-            f'prop("{ColunasMeses.TRANSACOES}").filter(current.prop("{ColunasTransacoes.TIPO_TRANSACAO}") == "Saida" '
-            f'and current.prop("{ColunasTransacoes.SAIDA_DE}").first().prop("Tipo") == "Conta (Débito e Pix)")'
-            f'.map(current.prop("{ColunasTransacoes.VALOR}")).sum()'
-        ),
-        "Gastos fixos": (
-            f'prop("{ColunasMeses.TRANSACOES}").filter(current.prop("{ColunasTransacoes.TIPO_TRANSACAO}") == "Saida" '
-            f'and current.prop("{ColunasTransacoes.RECORRENCIA}") == "Fixo")'
-            f'.map(current.prop("{ColunasTransacoes.VALOR}")).sum()'
-        ),
-        "Fixos previstos": (
-            f'prop("{ColunasMeses.TRANSACOES}").filter(current.prop("{ColunasTransacoes.TIPO_TRANSACAO}") == "Saida" '
-            f'and current.prop("{ColunasTransacoes.STATUS}") == "Previsto")'
-            f'.map(current.prop("{ColunasTransacoes.VALOR}")).sum()'
-        ),
-    }
-
-    FORMULAS_ANALITICAS: dict[str, str] = {
-        "Total Faturas Cartões": (
-            'prop("Fatura Santander") + prop("Fatura Bradesco") + prop("Fatura Inter")'
-        ),
-        "Taxa de Poupança (%)": (
-            'let(salario, if(empty(prop("Salário Base")), 0, prop("Salário Base")), '
-            'let(bonus, if(empty(prop("Bônus")), 0, prop("Bônus")), '
-            'let(rendaTotal, (if(prop("Receita") > 0, prop("Receita"), salario)) + bonus, '
-            'if(rendaTotal <= 0, toNumber(""), round(((rendaTotal - prop("Meus Gastos")) / rendaTotal) * 10000) / 10000))))'
-        ),
-    }
-
     def __init__(self, client: NotionClient, database_id: str) -> None:
         super().__init__(client)
         self._database_id = database_id
         self._mapa_meses: dict[str, str] | None = None
-
-    @classmethod
-    def gerar_formulas_painel(
-        cls, cartoes: dict[str, CartaoConfig] | None = None
-    ) -> dict[str, str]:
-        """Gera dinamicamente o mapa de fórmulas do painel a partir dos cartões ativos."""
-        formulas: dict[str, str] = {}
-        if cartoes:
-            for nome_cartao, cfg in cartoes.items():
-                if not cfg.ativo:
-                    continue
-                curto = nome_cartao.split()[0]
-                chave = f"Fatura {curto}"
-                if chave in formulas:
-                    continue
-                formulas[chave] = (
-                    f'prop("{ColunasMeses.TRANSACOES}").filter(current.prop("{ColunasTransacoes.TIPO_TRANSACAO}") == "Saida" '
-                    f'and current.prop("{ColunasTransacoes.SAIDA_DE}").first().prop("Name") == "{nome_cartao}")'
-                    f'.map(current.prop("{ColunasTransacoes.VALOR}")).sum()'
-                )
-        formulas.update(cls.FORMULAS_BASE)
-        return formulas
 
     @property
     def meses_por_nome(self) -> dict[str, str]:
@@ -138,36 +85,6 @@ class MesesRepository(BaseNotionRepository):
         self.meses_por_nome[label] = page_id
         logger.info("Criado mês de competência '%s' (id=%s) no Notion.", label, page_id)
         return page_id, True
-
-    def verificar_formulas_faltantes(
-        self, cartoes: dict[str, CartaoConfig] | None = None
-    ) -> list[str]:
-        db_schema = self._client.get_database(self._database_id)
-        existentes_norm = {
-            normalizar_texto_chave(nome) for nome in db_schema.get("properties", {}).keys()
-        }
-        formulas = self.gerar_formulas_painel(cartoes)
-        return [
-            nome
-            for nome in formulas
-            if normalizar_texto_chave(nome) not in existentes_norm
-        ]
-
-    def garantir_formulas_analiticas(self) -> list[str]:
-        """Cria na tabela `Meses` as fórmulas analíticas que ainda não existam."""
-        db_schema = self._client.get_database(self._database_id)
-        existentes_norm = {
-            normalizar_texto_chave(nome) for nome in db_schema.get("properties", {}).keys()
-        }
-        novas: dict[str, dict[str, dict[str, str]]] = {}
-        criadas: list[str] = []
-        for nome, expr in self.FORMULAS_ANALITICAS.items():
-            if normalizar_texto_chave(nome) not in existentes_norm:
-                novas[nome] = {"formula": {"expression": expr}}
-                criadas.append(nome)
-        if novas:
-            self._client.update_database(self._database_id, {"properties": novas})
-        return criadas
 
     def sincronizar_mes_vigente(
         self,

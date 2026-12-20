@@ -21,6 +21,7 @@ from financas.domain.models import (
 )
 from financas.notion.client import NotionClient
 from financas.notion.repositories import NotionRepositories
+from financas.storage.protocols import LedgerStore
 
 
 @dataclass
@@ -79,7 +80,7 @@ class GastosFixosService:
         client: NotionClient | None,
         config: AppConfig,
         calculadora: CalculadoraFatura | None = None,
-        repos: NotionRepositories | None = None,
+        repos: LedgerStore | None = None,
     ) -> None:
         self._cartoes_fallback = dict(config.cartoes)
         self._calc = calculadora or CalculadoraFatura()
@@ -87,7 +88,7 @@ class GastosFixosService:
             if client is None:
                 raise ValueError("Informe `client` ou `repos` ao instanciar GastosFixosService.")
             repos = NotionRepositories.from_client(client, config)
-        self._repos = repos
+        self._repos: LedgerStore = repos
         self._cartoes_cache: dict[str, CartaoConfig] | None = None
 
     def _obter_cartoes(self) -> dict[str, CartaoConfig]:

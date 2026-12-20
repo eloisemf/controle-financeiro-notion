@@ -17,8 +17,8 @@ from financas.domain.models import (
     StatusTransacao,
     TipoTransacao,
 )
-from financas.notion.repositories import NotionRepositories
 from financas.services.investments import InvestimentosService
+from financas.storage.protocols import LedgerStore
 
 
 @dataclass(frozen=True)
@@ -63,7 +63,7 @@ class LedgerMutationService:
 
     def __init__(
         self,
-        repos: NotionRepositories,
+        repos: LedgerStore,
         calculadora: CalculadoraFatura | None = None,
         invest_service: InvestimentosService | None = None,
     ) -> None:

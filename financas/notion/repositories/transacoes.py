@@ -20,7 +20,6 @@ from financas.domain.models import (
 from financas.notion.builders import (
     NotionParser,
     NotionPropertyBuilder as Prop,
-    NotionSchemaBuilder as Schema,
 )
 from financas.notion.client import NotionClient
 from financas.notion.repositories.base import BaseNotionRepository
@@ -48,60 +47,6 @@ class TransacoesRepository(BaseNotionRepository):
         self._catalogo = catalogo
         self._meses = meses_repo
         self._pessoas = pessoas_repo
-
-    def garantir_colunas_conciliacao(
-        self, gastos_fixos_db_id: str, pessoas_db_id: str | None = None
-    ) -> list[str]:
-        """Garante que `Status`, `Gasto Fixo`, `Pessoa`, `Valor a receber` e a opção `Reembolso` existam em `Transações`."""
-        schema = self._client.get_database(self._database_id)
-        existentes = schema.get("properties", {})
-        novas: dict[str, Any] = {}
-        alteradas: list[str] = []
-
-        if ColunasTransacoes.STATUS not in existentes:
-            novas[ColunasTransacoes.STATUS] = Schema.select([("Previsto", "yellow"), ("Realizado", "green")])
-            alteradas.append(ColunasTransacoes.STATUS)
-        if ColunasTransacoes.GASTO_FIXO not in existentes:
-            novas[ColunasTransacoes.GASTO_FIXO] = Schema.relation_dual(gastos_fixos_db_id)
-            alteradas.append(ColunasTransacoes.GASTO_FIXO)
-        if ColunasTransacoes.VALOR_A_RECEBER not in existentes:
-            novas[ColunasTransacoes.VALOR_A_RECEBER] = Schema.number("real")
-            alteradas.append(ColunasTransacoes.VALOR_A_RECEBER)
-        if pessoas_db_id and ColunasTransacoes.PESSOA not in existentes:
-            novas[ColunasTransacoes.PESSOA] = Schema.relation_dual(pessoas_db_id)
-            alteradas.append(ColunasTransacoes.PESSOA)
-        if "Valor Líquido (Meu)" not in existentes:
-            novas["Valor Líquido (Meu)"] = {
-                "formula": {
-                    "expression": (
-                        f'if(prop("{ColunasTransacoes.TIPO_TRANSACAO}") != "Saida", 0, '
-                        f'if(prop("{ColunasTransacoes.PESSOA}").empty(), prop("{ColunasTransacoes.VALOR}"), '
-                        f'prop("{ColunasTransacoes.VALOR}") - if(prop("{ColunasTransacoes.VALOR_A_RECEBER}") > 0, '
-                        f'prop("{ColunasTransacoes.VALOR_A_RECEBER}"), prop("{ColunasTransacoes.VALOR}"))))'
-                    )
-                }
-            }
-            alteradas.append("Valor Líquido (Meu)")
-
-        prop_tipo = existentes.get(ColunasTransacoes.TIPO_TRANSACAO, {})
-        if prop_tipo.get("type") == "select":
-            opcoes_atuais = prop_tipo.get("select", {}).get("options", [])
-            nomes_opcoes = {o.get("name") for o in opcoes_atuais}
-            if TipoTransacao.REEMBOLSO.value not in nomes_opcoes:
-                opcoes_preservadas = [
-                    {"name": o["name"], "color": o.get("color", "default")}
-                    for o in opcoes_atuais
-                    if o.get("name")
-                ]
-                opcoes_preservadas.append(
-                    {"name": TipoTransacao.REEMBOLSO.value, "color": "purple"}
-                )
-                novas[ColunasTransacoes.TIPO_TRANSACAO] = {"select": {"options": opcoes_preservadas}}
-                alteradas.append(f"{ColunasTransacoes.TIPO_TRANSACAO} (Reembolso)")
-
-        if novas:
-            self._client.update_database(self._database_id, {"properties": novas})
-        return alteradas
 
     def _extrair_chave_parcial(self, pagina: dict[str, Any]) -> ChaveParcialTransacao:
         desc = normalizar_texto_chave(NotionParser.page_title(pagina))

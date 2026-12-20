@@ -13,6 +13,7 @@ from financas.config import AppConfig
 from financas.domain.billing import adicionar_meses, formatar_mes_competencia
 from financas.domain.models import GastoFixo, Periodicidade, Pessoa
 from financas.notion.client import NotionClient
+from financas.notion.provisioner import NotionSchemaProvisioner
 from financas.notion.repositories import NotionRepositories
 
 logger = logging.getLogger(__name__)
@@ -132,6 +133,8 @@ class WorkspaceSetupService:
                 raise ValueError("Informe `client` ou `repos` ao instanciar WorkspaceSetupService.")
             repos = NotionRepositories.from_client(client, config)
         self._repos = repos
+        provision_client = client if client is not None else repos.transacoes._client
+        self._provisioner = NotionSchemaProvisioner(provision_client, config.databases)
 
     def executar(
         self,
@@ -174,7 +177,7 @@ class WorkspaceSetupService:
 
         # 3. Garantir colunas Status, Gasto Fixo, Pessoa, Valor a receber e Reembolso em Transações
         relatorio.colunas_transacoes_criadas = (
-            self._repos.transacoes.garantir_colunas_conciliacao(
+            self._provisioner.garantir_colunas_conciliacao(
                 gastos_fixos_db_id=gf_id, pessoas_db_id=pessoas_id
             )
         )
@@ -187,10 +190,10 @@ class WorkspaceSetupService:
 
         # 4. Verificar e garantir fórmulas da tabela Meses
         relatorio.formulas_meses_criadas = (
-            self._repos.meses.garantir_formulas_analiticas()
+            self._provisioner.garantir_formulas_analiticas()
         )
         relatorio.formulas_meses_faltantes = (
-            self._repos.meses.verificar_formulas_faltantes(self._cartoes)
+            self._provisioner.verificar_formulas_faltantes(self._cartoes)
         )
 
         # 5. Garantir meses no intervalo solicitado
