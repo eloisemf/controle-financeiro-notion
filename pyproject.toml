@@ -53,13 +53,8 @@ select = [
 ignore = []
 
 [tool.ruff.lint.per-file-ignores]
-# A interface CLI e scripts de apresentação no terminal utilizam print para formatar tabelas e relatórios
+# A interface CLI utiliza print para formatar tabelas e relatórios no terminal
 "financas/cli.py" = ["T201"]
-"atualizar_investimentos.py" = ["T201"]
-"ingest_fatura.py" = ["T201"]
-"inspect_notion.py" = ["T201"]
-"lancar_fixos.py" = ["T201"]
-"setup_notion.py" = ["T201"]
 "tests/*" = ["T201"]
 
 [tool.mypy]

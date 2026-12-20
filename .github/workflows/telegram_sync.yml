@@ -53,7 +53,7 @@ jobs:
 
       - name: Processar Mensagens do Telegram
         run: |
-          python telegram_bot.py --sync
+          python -m financas telegram --sync
 
       - name: Checar Lembretes de Gastos Fixos Previstos Hoje
         if: always()
@@ -61,7 +61,7 @@ jobs:
           # Executa no primeiro ciclo (13h UTC = 10h BRT) ou em disparo manual
           HORA_UTC=$(date -u +%H)
           if [ "$HORA_UTC" = "13" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            python telegram_bot.py --checar-previstos
+            python -m financas telegram --checar-previstos
           fi
 
       - name: Lembretes do Dia 25 (Salário 10h e Cartões 20h BRT)
@@ -70,10 +70,10 @@ jobs:
           DIA_BRT=$(TZ=America/Sao_Paulo date +%d)
           HORA_BRT=$(TZ=America/Sao_Paulo date +%H)
           if [ "$DIA_BRT" = "25" ] && [ "$HORA_BRT" = "10" ]; then
-            python telegram_bot.py --lembrete-salario
+            python -m financas telegram --lembrete-salario
           fi
           if [ "$DIA_BRT" = "25" ] && [ "$HORA_BRT" = "20" ]; then
-            python telegram_bot.py --lembrete-cartoes
+            python -m financas telegram --lembrete-cartoes
           fi
 
       - name: Notificar Falha no Telegram

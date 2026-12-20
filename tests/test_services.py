@@ -26,8 +26,7 @@ from financas.notion.repositories import NotionRepositories
 from financas.parsers.base import exigir_decimal
 from financas.services.fixed_expenses import GastosFixosService
 from financas.services.ingestion import FaturaIngestionService
-import ingest_fatura
-import lancar_fixos
+from financas import cli
 
 
 class FakeMesesRepo:
@@ -308,20 +307,21 @@ class TestServicesAndDryRun(unittest.TestCase):
         )
 
     def test_cli_flags_modos_execucao(self) -> None:
-        parser_ing = ingest_fatura.construir_parser_cli()
-        args_default = parser_ing.parse_args([])
+        parser = cli.construir_parser_principal()
+        args_default = parser.parse_args(["ingest"])
+        self.assertEqual(args_default.comando, "ingest")
         self.assertFalse(args_default.dry_run)
         self.assertFalse(args_default.interactive)
 
-        args_dry = parser_ing.parse_args(["--dry-run", "faturas/inter.pdf"])
+        args_dry = parser.parse_args(["ingest", "--dry-run", "faturas/inter.pdf"])
         self.assertTrue(args_dry.dry_run)
         self.assertEqual(args_dry.caminhos, ["faturas/inter.pdf"])
 
-        args_int = parser_ing.parse_args(["-i"])
+        args_int = parser.parse_args(["ingest", "-i"])
         self.assertTrue(args_int.interactive)
 
-        parser_fix = lancar_fixos.construir_parser_cli()
-        args_fix = parser_fix.parse_args(["2026-Dezembro", "--dry-run"])
+        args_fix = parser.parse_args(["fixos", "2026-Dezembro", "--dry-run"])
+        self.assertEqual(args_fix.comando, "fixos")
         self.assertEqual(args_fix.mes_competencia, "2026-Dezembro")
         self.assertTrue(args_fix.dry_run)
 

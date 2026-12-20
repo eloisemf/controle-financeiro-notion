@@ -53,7 +53,7 @@ jobs:
 
       - name: Executar Rotina Semanal
         run: |
-          python telegram_bot.py --semanal
+          python -m financas telegram --semanal
 
       - name: Notificar Falha no Telegram
         if: failure()

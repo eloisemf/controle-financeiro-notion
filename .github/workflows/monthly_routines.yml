@@ -67,17 +67,17 @@ jobs:
       - name: Lançar Gastos Fixos do Mês
         if: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 23 24 * *') || inputs.acao == 'lancar_fixos' || inputs.acao == 'ambos' }}
         run: |
-          python lancar_fixos.py --notificar
+          python -m financas fixos --notificar
 
       - name: Fechar Mês de Investimentos (Snapshot Patrimonial)
         if: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 23 24 * *') || inputs.acao == 'fechar_mes' || inputs.acao == 'ambos' }}
         run: |
-          python atualizar_investimentos.py --fechar-mes
+          python -m financas investimentos --fechar-mes
 
       - name: Virar Mês Vigente no Notion
         if: ${{ (github.event_name == 'schedule' && github.event.schedule == '5 3 26 * *') || inputs.acao == 'virar_mes' || inputs.acao == 'ambos' }}
         run: |
-          python telegram_bot.py --virar-mes
+          python -m financas telegram --virar-mes
 
       - name: Notificar Falha no Telegram
         if: failure()

@@ -149,14 +149,12 @@ Controle-Financeiro/
 │       ├── ingestion.py      # FaturaIngestionService (pipeline de ingestão e conciliação)
 │       ├── fixed_expenses.py # GastosFixosService (provisionamento mensal de custos recorrentes)
 │       ├── investments.py    # InvestimentosService (cotações de mercado e snapshots)
+│       ├── ledger.py         # LedgerMutationService (mutações e invariantes de gravação)
 │       └── market_data.py    # MarketDataService (APIs de cotações B3 e Tesouro Transparente)
-├── tests/                    # Suíte com 108 testes unitários determinísticos
+├── financas/__main__.py      # Entrypoint unificado (`python -m financas <comando>`)
+├── tests/                    # Suíte de testes unitários determinísticos
 ├── regras_telegram.example.json  # Template de apelidos de contas e categorias do Telegram
 ├── regras_categoria.example.json # Template de palavras-chave de classificação de faturas
-├── telegram_bot.py           # Ponto de entrada CLI do Telegram
-├── lancar_fixos.py           # Ponto de entrada CLI de Gastos Fixos
-├── atualizar_investimentos.py# Ponto de entrada CLI de Investimentos
-├── ingest_fatura.py          # Ponto de entrada CLI de Ingestão de Arquivos
 └── schema.dbml               # Especificação formal do banco relacional do Notion
 ```
 
@@ -279,23 +277,27 @@ cp .env.example .env
 
 ```bash
 # --- Telegram ---
-python telegram_bot.py --sync             # Lê mensagens/faturas pendentes do chat e lança no Notion
-python telegram_bot.py --semanal          # Atualiza cotações e envia o resumo semanal no Telegram
-python telegram_bot.py --checar-previstos # Verifica se há gastos fixos previstos para hoje e envia lembrete
+python -m financas telegram --sync             # Lê mensagens/faturas pendentes do chat e lança no Notion
+python -m financas telegram --semanal          # Atualiza cotações e envia o resumo semanal no Telegram
+python -m financas telegram --checar-previstos # Verifica se há gastos fixos previstos para hoje e envia lembrete
 
 # --- Gastos Fixos ---
-python lancar_fixos.py                    # Lança custos fixos previstos para o mês atual
-python lancar_fixos.py --notificar        # Lança e envia notificação de confirmação no Telegram
-python lancar_fixos.py 2026-Dezembro      # Lança para um mês específico
+python -m financas fixos                       # Lança custos fixos previstos para o mês atual
+python -m financas fixos --notificar           # Lança e envia notificação de confirmação no Telegram
+python -m financas fixos 2026-Dezembro         # Lança para um mês específico
 
 # --- Investimentos ---
-python atualizar_investimentos.py --cotacao    # Atualiza preços de mercado (B3 e Tesouro)
-python atualizar_investimentos.py --fechar-mes # Gera o snapshot patrimonial do mês no Notion
+python -m financas investimentos --cotacao     # Atualiza preços de mercado (B3 e Tesouro)
+python -m financas investimentos --fechar-mes  # Gera o snapshot patrimonial do mês no Notion
 
 # --- Ingestão de Arquivos ---
-python ingest_fatura.py --dry-run         # Lê arquivos de faturas/ sem gravar (gera .txt sidecar editável para prints)
-python ingest_fatura.py -i                # Simula e pede confirmação [s/N] antes de gravar no Notion
-python ingest_fatura.py                   # Grava arquivos da pasta faturas/ (reaproveita .txt sidecar se existir)
+python -m financas ingest --dry-run            # Lê arquivos de faturas/ sem gravar (gera .txt sidecar editável para prints)
+python -m financas ingest -i                   # Simula e pede confirmação [s/N] antes de gravar no Notion
+python -m financas ingest                      # Grava arquivos da pasta faturas/ (reaproveita .txt sidecar se existir)
+
+# --- Diagnóstico e Setup ---
+python -m financas inspect                     # Inspeciona as databases visíveis no Notion
+python -m financas setup                       # Provisiona/sincroniza schema e dados iniciais no Notion
 ```
 
 ---

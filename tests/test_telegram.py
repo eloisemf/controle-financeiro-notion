@@ -348,6 +348,7 @@ class TestTelegramBotServicePrevistos(unittest.TestCase):
             meus_investimentos="db-invest",
         )
         self.service._invest_service = MagicMock()
+        self.service._ledger._invest_service = self.service._invest_service
         self.service._invest_service.resolver_ativo.return_value = AtivoCarteira(
             id="ativo-ipca",
             nome="IPCA+",
