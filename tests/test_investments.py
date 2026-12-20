@@ -82,7 +82,7 @@ class TestMarketDataService(unittest.TestCase):
         try:
             with patch.object(
                 svc._session,
-                "get",
+                "request",
                 side_effect=[requests.exceptions.ConnectionError("Connection reset by peer"), resp_ok],
             ) as mock_get:
                 cotacao = svc.obter_pu_tesouro_direto("Tesouro Selic", "01/03/2031")
@@ -363,7 +363,7 @@ class TestInvestimentosService(unittest.TestCase):
                 ]
             ),
         )
-        with patch.object(mkt._session, "get", return_value=resp):
+        with patch.object(mkt._session, "request", return_value=resp):
             cdi = mkt.obter_cdi_acumulado(date(2026, 11, 1), date(2026, 11, 15))
         mkt.close()
         self.assertEqual(cdi, Decimal("0.001000"))

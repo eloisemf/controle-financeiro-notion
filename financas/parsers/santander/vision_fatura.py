@@ -25,6 +25,7 @@ from financas.domain.models import (
     formatar_brl,
     normalizar_texto_chave,
 )
+from financas.http import HttpTransportError, ResilientHttpClient
 from financas.parsers.base import BaseDocumentoParser, exigir_decimal
 from financas.parsers.sanitization import MascaradorDadosSensiveis
 from financas.parsers.santander._common import obter_cartao_config
@@ -36,9 +37,8 @@ class SantanderCartaoVisionParser(BaseDocumentoParser):
     """Extrator para fatura aberta de cartão (via print `.png`/`.jpg` com Gemini Flash ou `.txt`)."""
 
     _MODELS_FALLBACK_DEFAULT = (
-        "gemini-3.5-flash",
-        "gemini-3.8-flash",
         "gemini-flash-latest",
+        "gemini-flash-lite-latest",
     )
     _EXTENSOES_IMAGEM = (".png", ".jpg", ".jpeg", ".webp")
     _RE_TXT_LINHA = re.compile(
@@ -54,12 +54,14 @@ class SantanderCartaoVisionParser(BaseDocumentoParser):
         cartoes: dict[str, CartaoConfig] | None = None,
         models_fallback: tuple[str, ...] | None = None,
         classificador: ClassificadorCategoria | None = None,
+        http_client: ResilientHttpClient | None = None,
     ) -> None:
         self._api_key = gemini_api_key
         self._nome_cartao = nome_cartao
         self._calc = calculadora or CalculadoraFatura()
         self._cartoes = cartoes if cartoes is not None else DEFAULT_CARTOES
         self._classificador = classificador or ClassificadorCategoria()
+        self._http_client = http_client
         env_models = os.getenv("GEMINI_MODELS", "").strip()
         if models_fallback:
             self._models_fallback = models_fallback
@@ -243,21 +245,29 @@ class SantanderCartaoVisionParser(BaseDocumentoParser):
 
         itens_json: list[dict[str, Any]] | None = None
         last_error: Exception | None = None
-        for model in self._models_fallback:
-            endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-            try:
-                resp = requests.post(endpoint, headers=headers, json=payload, timeout=45)
-                if resp.status_code == 200:
-                    body = resp.json()
-                    raw_json = body["candidates"][0]["content"]["parts"][0]["text"]
-                    itens_json = json.loads(raw_json)
-                    break
-                else:
-                    last_error = RuntimeError(f"Modelo {model} retornou HTTP {resp.status_code}: {resp.text[:200]}")
-                    logger.warning("Modelo %s retornou HTTP %d. Tentando próximo...", model, resp.status_code)
-            except (requests.RequestException, json.JSONDecodeError, KeyError, IndexError, TypeError) as e:
-                last_error = e
-                logger.warning("Falha ao consultar ou decodificar resposta de %s: %s. Tentando próximo...", model, e)
+        owns_http = self._http_client is None
+        http = self._http_client or ResilientHttpClient(
+            max_retries=3, backoff_s=2.0, timeout_s=45
+        )
+        try:
+            for model in self._models_fallback:
+                endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+                try:
+                    resp = http.post(endpoint, headers=headers, json=payload, label=f"Gemini/{model}")
+                    if resp.status_code == 200:
+                        body = resp.json()
+                        raw_json = body["candidates"][0]["content"]["parts"][0]["text"]
+                        itens_json = json.loads(raw_json)
+                        break
+                    else:
+                        last_error = RuntimeError(f"Modelo {model} retornou HTTP {resp.status_code}: {resp.text[:200]}")
+                        logger.warning("Modelo %s retornou HTTP %d. Tentando próximo...", model, resp.status_code)
+                except (HttpTransportError, requests.RequestException, json.JSONDecodeError, KeyError, IndexError, TypeError) as e:
+                    last_error = e
+                    logger.warning("Falha ao consultar ou decodificar resposta de %s: %s. Tentando próximo...", model, e)
+        finally:
+            if owns_http:
+                http.close()
 
         if itens_json is None:
             raise last_error or RuntimeError("Nenhum modelo Gemini respondeu com sucesso.")

@@ -10,13 +10,13 @@ Implementa:
 from __future__ import annotations
 
 import logging
-import time
 from types import TracebackType
 from typing import Any
 
 import requests
 
 from financas.config import NOTION_API_VERSION, NOTION_BASE_URL
+from financas.http import HttpTransportError, ResilientHttpClient
 
 logger = logging.getLogger(__name__)
 
@@ -49,22 +49,29 @@ class NotionClient:
         if not token or not token.strip():
             raise ValueError("Token do Notion não pode ser vazio.")
         self._base_url = base_url.rstrip("/")
-        self._min_interval_s = min_interval_s
-        self._max_retries = max_retries
-        self._timeout_s = timeout_s
-        self._last_request_ts = 0.0
-
-        self._session = requests.Session()
-        self._session.headers.update(
-            {
+        self._http = ResilientHttpClient(
+            headers={
                 "Authorization": f"Bearer {token.strip()}",
                 "Notion-Version": notion_version,
                 "Content-Type": "application/json",
-            }
+            },
+            min_interval_s=min_interval_s,
+            max_retries=max_retries,
+            timeout_s=timeout_s,
+            backoff_s=1.0,
+            respect_retry_after=True,
         )
 
+    @property
+    def _session(self) -> requests.Session:
+        return self._http.session
+
+    @_session.setter
+    def _session(self, value: requests.Session) -> None:
+        self._http.session = value
+
     def close(self) -> None:
-        self._session.close()
+        self._http.close()
 
     def __enter__(self) -> NotionClient:
         return self
@@ -77,79 +84,39 @@ class NotionClient:
     ) -> None:
         self.close()
 
-    def _throttle(self) -> None:
-        decorrido = time.monotonic() - self._last_request_ts
-        espera = self._min_interval_s - decorrido
-        if espera > 0:
-            time.sleep(espera)
-        self._last_request_ts = time.monotonic()
-
     def request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
         url = f"{self._base_url}{path}"
-        ultimo_status: int | None = None
+        try:
+            resp = self._http.request(
+                method,
+                url,
+                raise_on_retry_status=True,
+                label=path,
+                **kwargs,
+            )
+        except HttpTransportError as exc:
+            raise NotionApiError(
+                method=method,
+                path=path,
+                status_code=exc.status_code,
+                code="max_retries_exceeded",
+                message=str(exc),
+            ) from exc
 
-        for tentativa in range(self._max_retries):
-            self._throttle()
-            try:
-                resp = self._session.request(method, url, timeout=self._timeout_s, **kwargs)
-            except (requests.ConnectionError, requests.Timeout) as exc:
-                backoff = 2**tentativa
-                logger.warning(
-                    "Falha de conexão/timeout em %s %s (%s). Tentativa %d/%d em %ds...",
-                    method,
-                    path,
-                    exc,
-                    tentativa + 1,
-                    self._max_retries,
-                    backoff,
-                )
-                time.sleep(backoff)
-                continue
+        try:
+            dados = resp.json()
+        except ValueError:
+            dados = {}
 
-            ultimo_status = resp.status_code
-
-            if resp.status_code == 429:
-                retry_after = float(resp.headers.get("Retry-After", "1.0"))
-                logger.warning("Rate limit (HTTP 429) em %s %s. Aguardando %.1fs...", method, path, retry_after)
-                time.sleep(retry_after)
-                continue
-
-            if resp.status_code >= 500:
-                backoff = 2**tentativa
-                logger.warning(
-                    "Erro transitório HTTP %d em %s %s. Tentativa %d/%d em %ds...",
-                    resp.status_code,
-                    method,
-                    path,
-                    tentativa + 1,
-                    self._max_retries,
-                    backoff,
-                )
-                time.sleep(backoff)
-                continue
-
-            try:
-                dados = resp.json()
-            except ValueError:
-                dados = {}
-
-            if resp.status_code >= 400:
-                raise NotionApiError(
-                    method=method,
-                    path=path,
-                    status_code=resp.status_code,
-                    code=dados.get("code", "unknown_error"),
-                    message=dados.get("message", resp.text),
-                )
-            return dados
-
-        raise NotionApiError(
-            method=method,
-            path=path,
-            status_code=ultimo_status,
-            code="max_retries_exceeded",
-            message=f"Excedeu o limite de {self._max_retries} tentativas.",
-        )
+        if resp.status_code >= 400:
+            raise NotionApiError(
+                method=method,
+                path=path,
+                status_code=resp.status_code,
+                code=dados.get("code", "unknown_error"),
+                message=dados.get("message", resp.text),
+            )
+        return dados
 
     def _paginate(
         self,

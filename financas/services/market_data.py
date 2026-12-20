@@ -8,12 +8,12 @@ from decimal import Decimal
 import io
 import logging
 import re
-import time
 from types import TracebackType
 
 import requests
 
 from financas.domain.investments import CotacaoMercado
+from financas.http import HttpTransportError, ResilientHttpClient
 
 logger = logging.getLogger(__name__)
 
@@ -32,15 +32,24 @@ class MarketDataService:
     """Cliente resiliente para APIs públicas de cotações do mercado financeiro brasileiro."""
 
     def __init__(self, timeout_s: int = 15, max_retries: int = 3, backoff_s: float = 1.0) -> None:
-        self._timeout_s = timeout_s
-        self._max_retries = max(1, max_retries)
-        self._backoff_s = backoff_s
-        self._session = requests.Session()
-        self._session.headers.update({"User-Agent": "ControleFinanceiro/2.0"})
+        self._http = ResilientHttpClient(
+            headers={"User-Agent": "ControleFinanceiro/2.0"},
+            timeout_s=timeout_s,
+            max_retries=max_retries,
+            backoff_s=backoff_s,
+        )
         self._tesouro_cache: dict[str, CotacaoMercado] | None = None
 
+    @property
+    def _session(self) -> requests.Session:
+        return self._http.session
+
+    @_session.setter
+    def _session(self, value: requests.Session) -> None:
+        self._http.session = value
+
     def close(self) -> None:
-        self._session.close()
+        self._http.close()
 
     def __enter__(self) -> MarketDataService:
         return self
@@ -66,7 +75,7 @@ class MarketDataService:
         # 1. Tentativa via Brapi (API gratuita para B3)
         try:
             url = f"https://brapi.dev/api/quote/{clean_ticker}"
-            resp = self._session.get(url, timeout=self._timeout_s)
+            resp = self._http.get(url, label=f"Brapi/{clean_ticker}")
             if resp.status_code == 200:
                 dados = resp.json()
                 results = dados.get("results", [])
@@ -83,13 +92,13 @@ class MarketDataService:
                         data_referencia=data_ref,
                         fonte="Brapi / B3",
                     )
-        except (requests.RequestException, ValueError, KeyError) as e:
+        except (HttpTransportError, requests.RequestException, ValueError, KeyError) as e:
             logger.warning("Falha ao consultar Brapi para %s: %s", clean_ticker, e)
 
         # 2. Tentativa via Yahoo Finance API
         try:
             url = f"https://query1.finance.yahoo.com/v8/finance/chart/{clean_ticker}.SA"
-            resp = self._session.get(url, timeout=self._timeout_s)
+            resp = self._http.get(url, label=f"Yahoo/{clean_ticker}")
             if resp.status_code == 200:
                 dados = resp.json()
                 meta = dados.get("chart", {}).get("result", [{}])[0].get("meta", {})
@@ -103,7 +112,7 @@ class MarketDataService:
                         data_referencia=date.today().isoformat(),
                         fonte="Yahoo Finance / B3",
                     )
-        except (requests.RequestException, ValueError, KeyError, IndexError) as e:
+        except (HttpTransportError, requests.RequestException, ValueError, KeyError, IndexError) as e:
             logger.warning("Falha ao consultar Yahoo Finance para %s: %s", clean_ticker, e)
 
         return None
@@ -125,74 +134,48 @@ class MarketDataService:
 
         mapa: dict[str, CotacaoMercado] = {}
         ultimas_datas: dict[str, tuple[int, int, int]] = {}
+        try:
+            logger.info("Baixando tabela de preços do Tesouro Transparente...")
+            with self._http.get(TESOURO_CSV_URL, stream=True, label="TesouroCSV") as resp:
+                if resp.status_code != 200:
+                    logger.warning("HTTP %d ao acessar Tesouro Transparente.", resp.status_code)
+                    self._tesouro_cache = {}
+                    return self._tesouro_cache
 
-        for tentativa in range(self._max_retries):
-            mapa = {}
-            ultimas_datas = {}
-            try:
-                logger.info("Baixando tabela de preços do Tesouro Transparente...")
-                with self._session.get(TESOURO_CSV_URL, stream=True, timeout=self._timeout_s) as resp:
-                    if resp.status_code in (429, 500, 502, 503, 504) and tentativa + 1 < self._max_retries:
-                        espera = self._backoff_s * (2 ** tentativa)
-                        logger.warning(
-                            "HTTP %d ao acessar Tesouro Transparente (tentativa %d/%d). Aguardando %.1fs...",
-                            resp.status_code,
-                            tentativa + 1,
-                            self._max_retries,
-                            espera,
-                        )
-                        time.sleep(espera)
+                if hasattr(resp.raw, "decode_content"):
+                    resp.raw.decode_content = True
+
+                reader = csv.DictReader(
+                    io.TextIOWrapper(resp.raw, encoding="latin1"),
+                    delimiter=";",
+                )
+
+                for row in reader:
+                    tipo = row.get("Tipo Titulo", "").strip()
+                    venc = row.get("Data Vencimento", "").strip()
+                    if not tipo or not venc:
                         continue
-                    if resp.status_code != 200:
-                        logger.warning("HTTP %d ao acessar Tesouro Transparente.", resp.status_code)
-                        break
+                    row_key = f"{tipo.lower()} {venc}"
+                    dt_base = row.get("Data Base", "").strip()
+                    dt_tuple = self._parse_dma(dt_base)
 
-                    if hasattr(resp.raw, "decode_content"):
-                        resp.raw.decode_content = True
-
-                    reader = csv.DictReader(
-                        io.TextIOWrapper(resp.raw, encoding="latin1"),
-                        delimiter=";",
-                    )
-
-                    for row in reader:
-                        tipo = row.get("Tipo Titulo", "").strip()
-                        venc = row.get("Data Vencimento", "").strip()
-                        if not tipo or not venc:
+                    if row_key not in ultimas_datas or dt_tuple > ultimas_datas[row_key]:
+                        pu_str = row.get("PU Base Manha") or row.get("PU Venda Manha") or "0"
+                        pu_clean = pu_str.replace(".", "").replace(",", ".")
+                        try:
+                            preco = Decimal(pu_clean)
+                        except ValueError:
                             continue
-                        row_key = f"{tipo.lower()} {venc}"
-                        dt_base = row.get("Data Base", "").strip()
-                        dt_tuple = self._parse_dma(dt_base)
-
-                        if row_key not in ultimas_datas or dt_tuple > ultimas_datas[row_key]:
-                            pu_str = row.get("PU Base Manha") or row.get("PU Venda Manha") or "0"
-                            pu_clean = pu_str.replace(".", "").replace(",", ".")
-                            try:
-                                preco = Decimal(pu_clean)
-                            except ValueError:
-                                continue
-                            ultimas_datas[row_key] = dt_tuple
-                            mapa[row_key] = CotacaoMercado(
-                                identificador=f"{tipo} {venc}",
-                                preco_unitario=preco,
-                                data_referencia=dt_base,
-                                fonte="Tesouro Transparente Oficial",
-                            )
-                break
-            except (requests.RequestException, OSError) as e:
-                if tentativa + 1 < self._max_retries:
-                    espera = self._backoff_s * (2 ** tentativa)
-                    logger.warning(
-                        "Oscilação ao carregar CSV do Tesouro Direto (tentativa %d/%d): %s. Aguardando %.1fs...",
-                        tentativa + 1,
-                        self._max_retries,
-                        e,
-                        espera,
-                    )
-                    time.sleep(espera)
-                else:
-                    logger.warning("Falha ao carregar CSV do Tesouro Direto: %s", e)
-                    mapa = {}
+                        ultimas_datas[row_key] = dt_tuple
+                        mapa[row_key] = CotacaoMercado(
+                            identificador=f"{tipo} {venc}",
+                            preco_unitario=preco,
+                            data_referencia=dt_base,
+                            fonte="Tesouro Transparente Oficial",
+                        )
+        except (HttpTransportError, requests.RequestException, OSError) as e:
+            logger.warning("Falha ao carregar CSV do Tesouro Direto: %s", e)
+            mapa = {}
 
         self._tesouro_cache = mapa
         return self._tesouro_cache
@@ -234,10 +217,10 @@ class MarketDataService:
             fim=fim.strftime("%d/%m/%Y"),
         )
         try:
-            resp = self._session.get(
+            resp = self._http.get(
                 url,
                 headers={"Accept": "application/json"},
-                timeout=self._timeout_s,
+                label="BCB/CDI",
             )
             if resp.status_code != 200:
                 logger.warning("HTTP %d ao consultar CDI no BCB SGS.", resp.status_code)
@@ -263,7 +246,7 @@ class MarketDataService:
             if not encontrou:
                 return None
             return (fator_acumulado - Decimal("1")).quantize(Decimal("0.000001"))
-        except (requests.RequestException, ValueError, KeyError) as exc:
+        except (HttpTransportError, requests.RequestException, ValueError, KeyError) as exc:
             logger.warning("Falha ao consultar CDI acumulado no BCB: %s", exc)
             return None
 

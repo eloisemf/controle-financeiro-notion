@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-import time
 from typing import Any
 import requests
+
+from financas.http import HttpTransportError, ResilientHttpClient
 
 logger = logging.getLogger(__name__)
 
@@ -60,10 +61,22 @@ class TelegramClient:
         self._backoff_s = backoff_s
         self._base_url = f"{TELEGRAM_API_BASE}/bot{self._token}"
         self._file_base_url = f"{TELEGRAM_API_BASE}/file/bot{self._token}"
-        self._session = requests.Session()
+        self._http = ResilientHttpClient(
+            timeout_s=timeout_s,
+            max_retries=max_retries,
+            backoff_s=backoff_s,
+        )
+
+    @property
+    def _session(self) -> requests.Session:
+        return self._http.session
+
+    @_session.setter
+    def _session(self, value: requests.Session) -> None:
+        self._http.session = value
 
     def close(self) -> None:
-        self._session.close()
+        self._http.close()
 
     def __enter__(self) -> TelegramClient:
         return self
@@ -73,42 +86,10 @@ class TelegramClient:
 
     def _request(self, method: str, endpoint: str, **kwargs: Any) -> dict[str, Any]:
         url = f"{self._base_url}/{endpoint.lstrip('/')}"
-        kwargs.setdefault("timeout", self._timeout_s)
-        ultimo_erro: Exception | None = None
-
-        for tentativa in range(self._max_retries):
-            try:
-                resp = self._session.request(method, url, **kwargs)
-                if resp.status_code in (429, 500, 502, 503, 504) and tentativa + 1 < self._max_retries:
-                    espera = self._backoff_s * (2 ** tentativa)
-                    logger.warning(
-                        "HTTP %s ao chamar %s (tentativa %d/%d). Aguardando %.1fs...",
-                        resp.status_code,
-                        endpoint,
-                        tentativa + 1,
-                        self._max_retries,
-                        espera,
-                    )
-                    time.sleep(espera)
-                    continue
-                break
-            except requests.RequestException as exc:
-                ultimo_erro = exc
-                if tentativa + 1 < self._max_retries:
-                    espera = self._backoff_s * (2 ** tentativa)
-                    logger.warning(
-                        "Oscilação de rede ao chamar %s (tentativa %d/%d): %s. Aguardando %.1fs...",
-                        endpoint,
-                        tentativa + 1,
-                        self._max_retries,
-                        exc,
-                        espera,
-                    )
-                    time.sleep(espera)
-                else:
-                    raise TelegramError(f"Falha de rede ao chamar {endpoint}: {exc}") from exc
-        else:
-            raise TelegramError(f"Falha de rede ao chamar {endpoint}: {ultimo_erro}")
+        try:
+            resp = self._http.request(method, url, label=endpoint, **kwargs)
+        except HttpTransportError as exc:
+            raise TelegramError(f"Falha de rede ao chamar {endpoint}: {exc.cause or exc}") from exc
 
         try:
             dados = resp.json()
