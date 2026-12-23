@@ -379,7 +379,8 @@ def mensagem_pagamento_fatura_registrado(
         f"• *Competência:* {mes_competencia}\n"
         "• *Status:* *Realizado* 🟢\n"
         "━━━━━━━━━━━━━━━━━━━━━━\n"
-        "O saldo da conta e o limite do cartão já foram atualizados no Notion!"
+        "O saldo da conta e o limite do cartão já foram atualizados no Notion!\n\n"
+        "💡 _Lembrete: atualize manualmente a `Parcela Atual` desse cartão em `📦 Parcelas` (use `0` nas que terminaram)._"
     )
 
 
@@ -451,6 +452,7 @@ def mensagem_lembrete_cartoes(
         f"{linhas_faturas}\n"
         "━━━━━━━━━━━━━━━━━━━━━━\n"
         "👉 Toque nos botões rápidos abaixo para registrar o pagamento (saindo da `Santander Conta`) "
-        "ou envie `/pagar_fatura cartao ; valor` se pagou outro valor."
+        "ou envie `/pagar_fatura cartao ; valor` se pagou outro valor.\n\n"
+        "💡 _Depois de pagar, lembre de atualizar `Parcela Atual` em `📦 Parcelas` (ou zerar as quitadas)._"
     )
     return msg, teclado

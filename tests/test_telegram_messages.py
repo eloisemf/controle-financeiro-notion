@@ -120,11 +120,19 @@ class TestTelegramMessages(unittest.TestCase):
         assert tec_ativo is not None
         self.assertIn("R$ 2.479,07", msg_ativo)
         self.assertIn("R$ 321,39", msg_ativo)
+        self.assertIn("Parcela Atual", msg_ativo)
         self.assertFalse(tec_ativo["one_time_keyboard"])
         self.assertEqual(
             tec_ativo["keyboard"][0][0]["text"],
             "/pagar_fatura Santander Credito ; 2479,07 ; 2026-Dezembro",
         )
+
+    def test_mensagem_pagamento_fatura_lembra_parcelas(self) -> None:
+        msg = msg_fmt.mensagem_pagamento_fatura_registrado(
+            "Santander Credito", Decimal("2479.48"), "Santander Conta", "2027-Janeiro"
+        )
+        self.assertIn("Parcela Atual", msg)
+        self.assertIn("📦 Parcelas", msg)
 
 
 if __name__ == "__main__":
