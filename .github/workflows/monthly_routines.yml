@@ -2,7 +2,9 @@ name: Rotinas Mensais (Gastos Fixos e Fechamento)
 
 on:
   schedule:
-    # Todo dia 24 do mês às 23:00 UTC (20:00 Horário de Brasília)
+    # Todo dia 15 do mês às 23:00 UTC (20:00 Horário de Brasília) -> lança gastos fixos do próximo ciclo
+    - cron: '0 23 15 * *'
+    # Todo dia 24 do mês às 23:00 UTC (20:00 Horário de Brasília) -> fechamento mensal de investimentos
     - cron: '0 23 24 * *'
     # Todo dia 26 do mês às 03:05 UTC (00:05 Horário de Brasília) -> vira Mês Vigente? no Notion
     - cron: '5 3 26 * *'
@@ -65,7 +67,7 @@ jobs:
           fi
 
       - name: Lançar Gastos Fixos do Mês
-        if: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 23 24 * *') || inputs.acao == 'lancar_fixos' || inputs.acao == 'ambos' }}
+        if: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 23 15 * *') || inputs.acao == 'lancar_fixos' || inputs.acao == 'ambos' }}
         run: |
           python -m financas fixos --notificar
 

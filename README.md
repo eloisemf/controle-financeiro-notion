@@ -102,7 +102,7 @@ O repositório conta com 4 workflows automáticos configurados em `.github/workf
 | :--- | :--- | :--- | :--- |
 | **`telegram_sync.yml`** | A cada 2h das **10h às 22h BRT** (`0 13,15,17,19,21,23,1 * * *` UTC) | Via botão *"Run workflow"* | Sincroniza mensagens e prints pendentes no Telegram com o Notion; às 10h da manhã envia lembretes dos gastos previstos do dia. |
 | **`weekly_routine.yml`** | Todo **domingo às 20h BRT** (`0 23 * * 0` UTC) | Via botão *"Run workflow"* | Busca cotações de investimentos (B3 / Tesouro) e envia o resumo financeiro semanal no seu Telegram. |
-| **`monthly_routines.yml`** | Dia **24 às 20h BRT** (`lancar_fixos` + `fechar_mes`) e Dia **26 às 00:05 BRT** (`virar_mes`) | Permite escolher: `lancar_fixos`, `fechar_mes`, `virar_mes` ou `ambos` | Provisiona os gastos fixos do próximo ciclo (`Previsto`), gera snapshot patrimonial e vira o checkbox `Mês Vigente?` no Notion. |
+| **`monthly_routines.yml`** | Dia **15 às 20h BRT** (`lancar_fixos`), Dia **24 às 20h BRT** (`fechar_mes`) e Dia **26 às 00:05 BRT** (`virar_mes`) | Permite escolher: `lancar_fixos`, `fechar_mes`, `virar_mes` ou `ambos` | Provisiona os gastos fixos do próximo ciclo (`Previsto`), gera snapshot patrimonial e vira o checkbox `Mês Vigente?` no Notion. |
 | **`ci.yml`** | A cada `push` ou `pull_request` na branch `main` | Automático | Executa a suíte de 108 testes unitários em ambiente isolado. |
 
 ### Configuração de Secrets no GitHub
