@@ -9,7 +9,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
 from financas.config import AppConfig
-from financas.domain.billing import formatar_mes_competencia
+from financas.domain.billing import competencia_conta_corrente, formatar_mes_competencia
 from financas.domain.investments import ResumoCarteira, SnapshotPatrimonial
 from financas.notion.builders import NotionParser
 from financas.notion.client import NotionClient
@@ -325,7 +325,8 @@ class InvestimentosService:
         if dry_run:
             return "dry-run-aporte-id"
 
-        mes_page_id, _ = self._meses_repo.garantir_mes(data_aporte.year, data_aporte.month)
+        ano_c, mes_c = competencia_conta_corrente(data_aporte)
+        mes_page_id, _ = self._meses_repo.garantir_mes(ano_c, mes_c)
         aporte_id = self._investimentos_repo.criar_aporte(
             nome=f"Aporte {ativo_nome}",
             data_aporte=data_aporte,

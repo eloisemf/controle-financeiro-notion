@@ -44,6 +44,16 @@ def adicionar_meses(ano: int, mes: int, delta: int) -> tuple[int, int]:
     return indice_total // 12, (indice_total % 12) + 1
 
 
+DIA_VIRADA_CONTA_CORRENTE = 25
+
+
+def competencia_conta_corrente(
+    data_ref: date, dia_virada: int = DIA_VIRADA_CONTA_CORRENTE
+) -> tuple[int, int]:
+    """Retorna `(ano, mes)` de competência para lançamentos em conta corrente (ciclo inicia no dia 25)."""
+    return competencia_ciclo_atual(data_ref, dia_virada=dia_virada)
+
+
 def competencia_ciclo_atual(data_ref: date, dia_virada: int = 26) -> tuple[int, int]:
     """Retorna `(ano, mes)` do ciclo financeiro vigente pela regra de virada no dia `dia_virada`."""
     if data_ref.day >= dia_virada:
@@ -156,16 +166,24 @@ class CalculadoraFatura:
         ano_competencia: int,
         mes_competencia: int,
         cartao: CartaoConfig | None = None,
+        dia_virada_conta: int = DIA_VIRADA_CONTA_CORRENTE,
     ) -> date:
         """Determina a data de cobrança cuja competência é `(ano_competencia, mes_competencia)`.
 
-        - Se `cartao` for `None` (débito automático ou Pix em conta corrente), a cobrança
-          ocorre no próprio mês `(ano_competencia, mes_competencia)`.
+        - Se `cartao` for `None` (débito automático ou Pix em conta corrente), cobranças
+          com `dia >= dia_virada_conta` (padrão 25, início do ciclo do salário) ocorrem
+          no mês calendário anterior ao mês de competência (ex.: `Condomínio SP` dia 26
+          e `Luz` dia 27 da competência `2027-Janeiro` caem em `2026-12-26` e `2026-12-27`),
+          enquanto dias `< dia_virada_conta` (ex.: `Aluguel` dia 1, `Ajuda Mãe` dia 7)
+          ocorrem no próprio mês `(ano_competencia, mes_competencia)`.
         - Se `cartao` for informado, testa os meses candidatos anteriores/atual e retorna
           a data cuja fatura vence em `(ano_competencia, mes_competencia)`.
         """
         dia = gasto.dia_cobranca or 1
         if cartao is None:
+            if dia >= dia_virada_conta:
+                ano_ant, mes_ant = adicionar_meses(ano_competencia, mes_competencia, -1)
+                return self._criar_data_segura(ano_ant, mes_ant, dia)
             return self._criar_data_segura(ano_competencia, mes_competencia, dia)
 
         for delta in (-2, -1, 0):

@@ -398,6 +398,56 @@ class TestInvestimentosService(unittest.TestCase):
         total = self.service._investimentos_repo.sincronizar_aportes_do_mes(2026, 11, "mes-nov")
         self.assertEqual(total, Decimal("1000.00"))
 
+    def test_registrar_aporte_respeita_virada_dia_25(self) -> None:
+        self.service._meses_repo.garantir_mes = MagicMock(return_value=("mes-id", False))
+        self.service._investimentos_repo.criar_aporte = MagicMock(return_value="ap-1")
+        self.service.sincronizar_aportes_carteira = MagicMock()
+        self.service.atualizar_cotacoes_carteira = MagicMock()
+
+        self.service.registrar_aporte(
+            ativo_id="ativo-ipca",
+            ativo_nome="IPCA+",
+            valor_total=Decimal("509.14"),
+            data_aporte=date(2026, 11, 30),
+            dry_run=False,
+        )
+        self.service._meses_repo.garantir_mes.assert_called_with(2026, 12)
+
+        self.service.registrar_aporte(
+            ativo_id="ativo-ipca",
+            ativo_nome="IPCA+",
+            valor_total=Decimal("300.00"),
+            data_aporte=date(2026, 12, 25),
+            dry_run=False,
+        )
+        self.service._meses_repo.garantir_mes.assert_called_with(2027, 1)
+
+    def test_sincronizar_aportes_do_mes_usa_ciclo_dia_25(self) -> None:
+        from financas.domain.investments import TipoOperacaoInvestimento
+
+        def _ap(ap_id: str, dt: str, valor: float) -> dict:
+            return {
+                "id": ap_id,
+                "properties": {
+                    "Data": {"date": {"start": dt}},
+                    "Tipo": {"select": {"name": TipoOperacaoInvestimento.COMPRA.value}},
+                    "Quantidade": {"number": 1},
+                    "Preço Unitário": {"number": valor},
+                    "Taxas / Custos": {"number": 0},
+                    "Mês de Competência": {"relation": [{"id": "mes-dez"}]},
+                },
+            }
+
+        self.mock_client.query_database.return_value = [
+            _ap("ap-fora-ant", "2026-11-24", 100.00),
+            _ap("ap-ini", "2026-11-25", 200.00),
+            _ap("ap-meio", "2026-11-30", 509.14),
+            _ap("ap-fim", "2026-12-24", 300.00),
+            _ap("ap-fora-prox", "2026-12-25", 400.00),
+        ]
+        total = self.service._investimentos_repo.sincronizar_aportes_do_mes(2026, 12, "mes-dez")
+        self.assertEqual(total, Decimal("1009.14"))
+
 
 if __name__ == "__main__":
     unittest.main()

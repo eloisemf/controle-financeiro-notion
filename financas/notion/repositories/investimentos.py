@@ -8,6 +8,7 @@ import logging
 from typing import Any
 
 from financas.config import NotionDatabaseIds
+from financas.domain.billing import competencia_conta_corrente
 from financas.domain.investments import (
     AporteInvestimento,
     AtivoCarteira,
@@ -176,7 +177,7 @@ class InvestimentosRepository(BaseNotionRepository):
         )
 
     def sincronizar_aportes_do_mes(self, ano: int, mes: int, mes_page_id: str, dry_run: bool = False) -> Decimal:
-        """Garante que os aportes de `AAAA-MM` estejam vinculados ao `mes_page_id` e soma o total."""
+        """Vincula os aportes do ciclo do dia 25 (dia 25 do mês anterior até dia 24 do mês corrente) ao `mes_page_id` e soma o total."""
         prefixo = f"{ano:04d}-{mes:02d}"
         pages = self._client.query_database(self._db_ids.aportes)
         total_mes = Decimal("0.00")
@@ -184,7 +185,14 @@ class InvestimentosRepository(BaseNotionRepository):
 
         for p in pages:
             dt = NotionParser.prop_date_start(p, ColunasAportes.DATA)
-            if not dt.startswith(prefixo):
+            if not dt:
+                continue
+            try:
+                data_ap = date.fromisoformat(dt[:10])
+                pertence = competencia_conta_corrente(data_ap) == (ano, mes)
+            except ValueError:
+                pertence = dt.startswith(prefixo)
+            if not pertence:
                 continue
             qtd = NotionParser.prop_decimal_raw(p, ColunasAportes.QUANTIDADE) or Decimal("1")
             pu = NotionParser.prop_decimal(p, ColunasAportes.PRECO_UNITARIO) or Decimal("0.00")

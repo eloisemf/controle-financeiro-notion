@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from typing import Iterable
 
-from financas.domain.billing import formatar_mes_competencia
+from financas.domain.billing import competencia_conta_corrente, formatar_mes_competencia
 from financas.domain.classification import ClassificadorCategoria, identificar_pessoa_reembolso
 from financas.domain.models import (
     CATEGORIA_EMPRESTIMO,
@@ -212,7 +212,8 @@ class BradescoContaPdfParser(BasePdfParser):
         self, data_op: date, tipo_pix: str, detalhe: str, valor_s: str
     ) -> LancamentoTransacao:
         valor = exigir_decimal(valor_s, contexto=detalhe)
-        mes_comp = formatar_mes_competencia(data_op.year, data_op.month)
+        ano_ciclo, mes_ciclo = competencia_conta_corrente(data_op)
+        mes_comp = formatar_mes_competencia(ano_ciclo, mes_ciclo)
         descricao = f"{tipo_pix.strip()} {detalhe.strip()}"
         norm_det = normalizar_texto_chave(detalhe)
 

@@ -12,8 +12,8 @@ from typing import Any
 from financas.config import AppConfig
 from financas.domain.billing import (
     CalculadoraFatura,
-    adicionar_meses,
     competencia_ciclo_atual,
+    competencia_conta_corrente,
     formatar_mes_competencia,
     parse_mes_competencia,
 )
@@ -622,10 +622,7 @@ class TelegramBotService:
                 conta = conta_resolvida
 
         hoje = date.today()
-        if hoje.day >= 25:
-            ano_comp, mes_comp_num = adicionar_meses(hoje.year, hoje.month, 1)
-        else:
-            ano_comp, mes_comp_num = hoje.year, hoje.month
+        ano_comp, mes_comp_num = competencia_conta_corrente(hoje)
         mes_competencia = formatar_mes_competencia(ano_comp, mes_comp_num)
 
         self._registrar_salario(
@@ -754,7 +751,7 @@ class TelegramBotService:
             logger.warning("TELEGRAM_CHAT_ID não configurado. Não é possível enviar lembrete de salário.")
             return False
 
-        ano_comp, mes_comp_num = adicionar_meses(hoje.year, hoje.month, 1) if hoje.day >= 25 else (hoje.year, hoje.month)
+        ano_comp, mes_comp_num = competencia_conta_corrente(hoje)
         mes_comp = formatar_mes_competencia(ano_comp, mes_comp_num)
 
         sal_padrao = getattr(self.config, "salario_padrao", None)

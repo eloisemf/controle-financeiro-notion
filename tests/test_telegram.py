@@ -140,6 +140,40 @@ class TestTelegramParsers(unittest.TestCase):
         self.assertEqual(lanc.mes_competencia, "2026-Novembro")
         self.assertEqual(lanc.pessoa, "Amigo")
 
+    def test_conta_corrente_reembolso_e_aporte_viram_no_dia_25(self) -> None:
+        gasto_debito = self.parser.parse_mensagem("uber ; 30 ; transporte ; debito")
+        reemb = self.parser.parse_reembolso("/reembolso amigo ; 100")
+        aporte = self.parser.parse_aporte("/investir IPCA+ ; 500")
+        self.assertIsNotNone(gasto_debito)
+        self.assertIsNotNone(reemb)
+        self.assertIsNotNone(aporte)
+        assert gasto_debito is not None and reemb is not None and aporte is not None
+
+        casos = [
+            (date(2026, 11, 24), "2026-Novembro"),
+            (date(2026, 11, 25), "2026-Dezembro"),
+            (date(2026, 11, 30), "2026-Dezembro"),
+            (date(2026, 12, 25), "2027-Janeiro"),
+        ]
+        for dt, esperada in casos:
+            with self.subTest(data=dt.isoformat()):
+                self.assertEqual(
+                    self.parser.criar_lancamento(gasto_debito, data_referencia=dt).mes_competencia,
+                    esperada,
+                )
+                self.assertEqual(
+                    self.parser.criar_lancamento_reembolso(
+                        reemb, nome_oficial_pessoa="Amigo", data_referencia=dt
+                    ).mes_competencia,
+                    esperada,
+                )
+                self.assertEqual(
+                    self.parser.criar_lancamento_aporte(
+                        aporte, nome_oficial_ativo="IPCA+", data_referencia=dt
+                    ).mes_competencia,
+                    esperada,
+                )
+
 
 class TestTelegramBotServicePrevistos(unittest.TestCase):
     """Testa lembretes de gastos fixos previstos, exclusão por botão e comandos."""

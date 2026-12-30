@@ -10,7 +10,7 @@ import io
 from pathlib import Path
 import re
 
-from financas.domain.billing import formatar_mes_competencia
+from financas.domain.billing import competencia_conta_corrente, formatar_mes_competencia
 from financas.domain.classification import ClassificadorCategoria, identificar_pessoa_reembolso
 from financas.domain.models import (
     CATEGORIA_EMPRESTIMO,
@@ -105,7 +105,9 @@ class SantanderExtratoCsvParser(BaseDocumentoParser):
 
             d_s, m_s, a_s = data_s.split("/")
             data_op = date(int(a_s), int(m_s), int(d_s))
-            mes_comp = formatar_mes_competencia(data_op.year, data_op.month)
+            ano_ciclo, mes_ciclo = competencia_conta_corrente(data_op)
+            mes_comp = formatar_mes_competencia(ano_ciclo, mes_ciclo)
+            mes_comp_fatura = formatar_mes_competencia(data_op.year, data_op.month)
 
             negativo = valor_bruto.startswith("-")
             valor_abs = para_decimal(valor_bruto.lstrip("-").strip())
@@ -164,7 +166,7 @@ class SantanderExtratoCsvParser(BaseDocumentoParser):
                         descricao=descricao_completa,
                         valor=valor_abs,
                         data_compra=data_op,
-                        mes_competencia=mes_comp,
+                        mes_competencia=mes_comp_fatura,
                         tipo=TipoTransacao.PAGAR_FATURA,
                         categoria="",
                         conta_ou_cartao=self._nome_conta,

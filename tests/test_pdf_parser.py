@@ -282,6 +282,43 @@ class TestDocumentParsers(unittest.TestCase):
             alvos = listar_arquivos_alvo(pasta)
             self.assertEqual(alvos, [avulso_path, img_path])
 
+    def test_parse_santander_csv_respeita_virada_dia_25_exceto_pagar_fatura(self) -> None:
+        amostra = (
+            "Extrato de conta corrente\n"
+            "Data;Descrição;Detalhe;Valor;Saldo\n"
+            "24/11/2026;Pix enviado;Padaria;-R$ 20,00;R$ 1.000,00\n"
+            "25/11/2026;Liquido de vencimento;Empresa X;R$ 3.700,00;R$ 4.700,00\n"
+            "25/11/2026;Pagamento cartao credito;Santander;-R$ 1.400,00;R$ 3.300,00\n"
+            "26/11/2026;Pix enviado;Condominio;-R$ 214,00;R$ 3.086,00\n"
+            "25/12/2026;Pix enviado;Titular da Conta;-R$ 100,00;R$ 2.986,00\n"
+            "28/12/2026;Pix recebido;Amigo Pix Dois;R$ 137,50;R$ 3.123,50\n"
+        )
+        pessoas_teste = [Pessoa(nome="Amigo 2", nome_no_pix_fatura="Amigo Pix Dois")]
+        parser = SantanderExtratoCsvParser(
+            nome_titular="Titular da Conta",
+            pessoas_cadastradas=pessoas_teste,
+        )
+        itens = parser.parse_texto(amostra)
+        self.assertEqual(len(itens), 6)
+        self.assertEqual(itens[0].mes_competencia, "2026-Novembro")
+        self.assertEqual(itens[1].mes_competencia, "2026-Dezembro")
+        self.assertEqual(itens[2].tipo, TipoTransacao.PAGAR_FATURA)
+        self.assertEqual(itens[2].mes_competencia, "2026-Novembro")
+        self.assertEqual(itens[3].mes_competencia, "2026-Dezembro")
+        self.assertEqual(itens[4].mes_competencia, "2027-Janeiro")
+        self.assertEqual(itens[5].tipo, TipoTransacao.REEMBOLSO)
+        self.assertEqual(itens[5].mes_competencia, "2027-Janeiro")
+
+    def test_parse_bradesco_conta_respeita_virada_dia_25(self) -> None:
+        amostra = (
+            "26/11/2026 PIX ENVIADO DES: LOJA TESTE 26/11 123456 50,00 100,00\n"
+        )
+        parser = BradescoContaPdfParser(nome_titular="TITULAR DA CONTA")
+        itens = parser.parse_texto(amostra)
+        self.assertEqual(len(itens), 1)
+        self.assertEqual(itens[0].data_compra, date(2026, 11, 26))
+        self.assertEqual(itens[0].mes_competencia, "2026-Dezembro")
+
 
 if __name__ == "__main__":
     unittest.main()

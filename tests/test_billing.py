@@ -177,6 +177,105 @@ class TestCalculadoraFatura(unittest.TestCase):
             date(2026, 11, 15),
         )
 
+    def test_data_cobranca_conta_corrente_respeita_virada_dia_25(self) -> None:
+        aluguel = GastoFixo(
+            nome="Aluguel",
+            valor_meu=Decimal("519.85"),
+            valor_cobrado=Decimal("519.85"),
+            categoria="Aluguel",
+            pago_com="Santander Conta",
+            dia_cobranca=1,
+        )
+        ajuda_mae = GastoFixo(
+            nome="Ajuda Mãe",
+            valor_meu=Decimal("200.00"),
+            valor_cobrado=Decimal("200.00"),
+            categoria="Ajuda Familiar",
+            pago_com="Santander Conta",
+            dia_cobranca=7,
+        )
+        dia_24 = GastoFixo(
+            nome="Conta dia 24",
+            valor_meu=Decimal("100.00"),
+            valor_cobrado=Decimal("100.00"),
+            categoria="Diversos",
+            pago_com="Santander Conta",
+            dia_cobranca=24,
+        )
+        dia_25 = GastoFixo(
+            nome="Conta dia 25",
+            valor_meu=Decimal("100.00"),
+            valor_cobrado=Decimal("100.00"),
+            categoria="Diversos",
+            pago_com="Santander Conta",
+            dia_cobranca=25,
+        )
+        condominio = GastoFixo(
+            nome="Condomínio SP",
+            valor_meu=Decimal("250.00"),
+            valor_cobrado=Decimal("250.00"),
+            categoria="Condominio",
+            pago_com="Santander Conta",
+            dia_cobranca=26,
+        )
+        luz = GastoFixo(
+            nome="Luz",
+            valor_meu=Decimal("150.00"),
+            valor_cobrado=Decimal("150.00"),
+            categoria="Luz",
+            pago_com="Santander Conta",
+            dia_cobranca=27,
+        )
+        dia_31 = GastoFixo(
+            nome="Conta dia 31",
+            valor_meu=Decimal("100.00"),
+            valor_cobrado=Decimal("100.00"),
+            categoria="Diversos",
+            pago_com="Santander Conta",
+            dia_cobranca=31,
+        )
+
+        self.assertEqual(
+            self.calc.data_cobranca_para_competencia(aluguel, 2027, 1, None),
+            date(2027, 1, 1),
+        )
+        self.assertEqual(
+            self.calc.data_cobranca_para_competencia(ajuda_mae, 2027, 1, None),
+            date(2027, 1, 7),
+        )
+        self.assertEqual(
+            self.calc.data_cobranca_para_competencia(dia_24, 2027, 1, None),
+            date(2027, 1, 24),
+        )
+        self.assertEqual(
+            self.calc.data_cobranca_para_competencia(dia_25, 2027, 1, None),
+            date(2026, 12, 25),
+        )
+        self.assertEqual(
+            self.calc.data_cobranca_para_competencia(condominio, 2026, 12, None),
+            date(2026, 11, 26),
+        )
+        self.assertEqual(
+            self.calc.data_cobranca_para_competencia(condominio, 2027, 1, None),
+            date(2026, 12, 26),
+        )
+        self.assertEqual(
+            self.calc.data_cobranca_para_competencia(condominio, 2027, 2, None),
+            date(2027, 1, 26),
+        )
+        self.assertEqual(
+            self.calc.data_cobranca_para_competencia(luz, 2027, 1, None),
+            date(2026, 12, 27),
+        )
+        self.assertEqual(
+            self.calc.data_cobranca_para_competencia(luz, 2027, 2, None),
+            date(2027, 1, 27),
+        )
+        self.assertEqual(
+            self.calc.data_cobranca_para_competencia(dia_31, 2027, 3, None),
+            date(2027, 2, 28),
+        )
+
     def test_calcular_inicio_fim_parcelas(self) -> None:
         from financas.domain.billing import calcular_inicio_fim_parcelas
 
@@ -199,6 +298,15 @@ class TestCalculadoraFatura(unittest.TestCase):
         self.assertEqual(dias_restantes_ciclo(date(2026, 11, 26)), 30)
 
         self.assertEqual(competencia_ciclo_atual(date(2026, 12, 26)), (2027, 1))
+
+    def test_competencia_conta_corrente_virada_dia_25(self) -> None:
+        from financas.domain.billing import competencia_conta_corrente
+
+        self.assertEqual(competencia_conta_corrente(date(2026, 11, 24)), (2026, 11))
+        self.assertEqual(competencia_conta_corrente(date(2026, 11, 25)), (2026, 12))
+        self.assertEqual(competencia_conta_corrente(date(2026, 11, 30)), (2026, 12))
+        self.assertEqual(competencia_conta_corrente(date(2026, 12, 24)), (2026, 12))
+        self.assertEqual(competencia_conta_corrente(date(2026, 12, 25)), (2027, 1))
 
 
 if __name__ == "__main__":

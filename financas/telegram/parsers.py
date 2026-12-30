@@ -24,7 +24,11 @@ from pathlib import Path
 import re
 from typing import NamedTuple
 
-from financas.domain.billing import CalculadoraFatura, formatar_mes_competencia
+from financas.domain.billing import (
+    CalculadoraFatura,
+    competencia_conta_corrente,
+    formatar_mes_competencia,
+)
 from financas.domain.classification import ClassificadorCategoria
 from financas.domain.models import (
     CATEGORIA_EMPRESTIMO,
@@ -481,7 +485,8 @@ class MensagemGastoParser:
                 ano_c, mes_c = self._calc.competencia_fatura(cartao, hoje)
                 mes_comp = formatar_mes_competencia(ano_c, mes_c)
             else:
-                mes_comp = formatar_mes_competencia(hoje.year, hoje.month)
+                ano_c, mes_c = competencia_conta_corrente(hoje)
+                mes_comp = formatar_mes_competencia(ano_c, mes_c)
 
         eh_parcelado = (
             gasto.parcela_atual is not None and gasto.total_parcelas is not None
@@ -575,7 +580,8 @@ class MensagemGastoParser:
     ) -> LancamentoTransacao:
         """Cria um `LancamentoTransacao` com `TipoTransacao.REEMBOLSO` para o mês atual."""
         hoje = data_referencia or date.today()
-        mes_comp = formatar_mes_competencia(hoje.year, hoje.month)
+        ano_c, mes_c = competencia_conta_corrente(hoje)
+        mes_comp = formatar_mes_competencia(ano_c, mes_c)
         return LancamentoTransacao(
             descricao=f"Pix Reembolso {nome_oficial_pessoa}",
             valor=reembolso.valor,
@@ -672,7 +678,8 @@ class MensagemGastoParser:
     ) -> LancamentoTransacao:
         """Cria a saída de conta (`Movimentação Interna`) para acompanhar o aporte em investimentos."""
         dt = aporte.data_aporte or data_referencia or date.today()
-        mes_comp = formatar_mes_competencia(dt.year, dt.month)
+        ano_c, mes_c = competencia_conta_corrente(dt)
+        mes_comp = formatar_mes_competencia(ano_c, mes_c)
         return LancamentoTransacao(
             descricao=f"Aporte {nome_oficial_ativo}",
             valor=aporte.valor,
